@@ -5,7 +5,7 @@ from dify_synthesis import SynthesisClient
 from source_verification import verify_report_references
 import json
 
-def execute_groups(requests,batches,results,*,authorized=False,max_group_runs=1,budget=120000,client_factory=SynthesisClient):
+def execute_groups(requests,batches,results,*,authorized=False,max_group_runs=1,budget=120000,client_factory=SynthesisClient,source_names=None):
     if not authorized: raise ValueError("Explicit external transfer and charge authorization required")
     if type(max_group_runs) is not int or not 1<=max_group_runs<=10: raise ValueError("Group allowance must be 1-10")
     packet(requests,request=True)
@@ -20,7 +20,7 @@ def execute_groups(requests,batches,results,*,authorized=False,max_group_runs=1,
     for i,(g,payload) in enumerate(zip(p["groups"],payloads),1):
         try:
             result=client_factory(authorized=True).synthesize(requests,g["evidence"],payload)
-            drafts.append({"group":i,"status":"succeeded","result":result,"citation_review":verify_report_references(result["report"],list(requests)+g["evidence"])})
+            drafts.append({"group":i,"status":"succeeded","result":result,"citation_review":verify_report_references(result["report"],list(requests)+g["evidence"],source_names)})
         except (WorkflowError,ValueError):
             drafts.append({"group":i,"status":"failed"})
             break

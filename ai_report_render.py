@@ -76,11 +76,11 @@ def source_aliases(text,source_names):
 def inline(p,text,source_names=None,*,bold=False,color=None):
     text=source_aliases(text,source_names)
     # Preserve unsupported markup as literal text rather than losing content.
-    for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))",text):
+    for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*)|`[^`\n]+`)",text):
         if not part:continue
         strong=part.startswith("**") and part.endswith("**")
         emphasis=not strong and part.startswith("*") and part.endswith("*")
-        run=p.add_run(part[2:-2] if strong else part[1:-1] if emphasis else part)
+        run=p.add_run(part[2:-2] if strong else part[1:-1] if emphasis or (part.startswith("`") and part.endswith("`")) else part)
         run.bold=bold or strong
         run.italic=emphasis
         if color:run.font.color.rgb=RGBColor.from_string(color)
@@ -119,13 +119,19 @@ def table(d,rows,aliases,landscape):
     n=len(rows[0])
     t=d.add_table(rows=0,cols=n);t.style="Table Grid";t.autofit=False;t.alignment=WD_TABLE_ALIGNMENT.CENTER
     # Explicit widths keep the seven-column reconciliation matrix legible.
-    weights=([.065,.18,.125,.12,.16,.185,.165] if n==7 else [.23,.25,.52] if n==3 else [.38,.30,.16,.16] if n==4 else [1/n]*n)
+    first=rows[0][0].casefold()
+    weights=([.065,.18,.125,.12,.16,.185,.165] if n==7 else [.23,.25,.52] if n==3 else
+             [.15,.25,.38,.22] if n==4 and first=="date" else
+             [.20,.35,.18,.27] if n==4 and first in ("potential issue","name candidate") else
+             [.38,.30,.16,.16] if n==4 else [1/n]*n)
     available=9.7 if landscape else 7.06
     for j,w in enumerate(weights):t.columns[j].width=Inches(available*w)
     for idx,values in enumerate(rows):
         row=t.add_row()
-        if idx==0:
-            trPr=row._tr.get_or_add_trPr();trPr.append(OxmlElement("w:tblHeader"))
+        trPr=row._tr.get_or_add_trPr()
+        if idx==0:trPr.append(OxmlElement("w:tblHeader"))
+        # Avoid orphaned fragments for ordinary rows, while allowing very long rows to span pages.
+        if sum(len(v) for v in values)<1800:trPr.append(OxmlElement("w:cantSplit"))
         for j,value in enumerate(values):
             c=row.cells[j];c.width=Inches(available*weights[j]);c.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.TOP
             if idx==0:shade(c,NAVY)
@@ -176,9 +182,10 @@ def render_pdf(text,source_names=None):
     def markup(value,names):
         value=source_aliases(value,names)
         parts=[]
-        for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))",value):
+        for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*)|`[^`\n]+`)",value):
             if part.startswith("**") and part.endswith("**"):parts.append("<b>"+html.escape(part[2:-2])+"</b>")
             elif part.startswith("*") and part.endswith("*"):parts.append("<i>"+html.escape(part[1:-1])+"</i>")
+            elif part.startswith("`") and part.endswith("`"):parts.append(html.escape(part[1:-1]))
             else:parts.append(html.escape(part))
         return "".join(parts)
     sections=[];parts=[];landscape=False;appendix=False;parsed=list(blocks(text))

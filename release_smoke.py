@@ -33,6 +33,9 @@ def smoke(port,host):
     cookie=headers["Set-Cookie"].split(";")[0]
     assert "Secure" in headers["Set-Cookie"] and "HttpOnly" in headers["Set-Cookie"]
     token=re.search(rb'const token="([^"]+)";',body).group(1).decode()
+    guided_status,guided_headers,guided_body=call("/guided",cookie=cookie)
+    assert guided_status==200 and b"Guided investigation" in guided_body
+    assert b"fictional example" in guided_body and b"AI access code" in guided_body
     def post(path,payload,expected=200,**kwargs):
         s,h,b=call(path,payload,cookie=cookie,token=token,**kwargs)
         assert s==expected,(path,s,b[:1000])

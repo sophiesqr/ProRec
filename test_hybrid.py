@@ -312,6 +312,25 @@ class HybridTest(unittest.TestCase):
         tabletext=" ".join(c.text for table in report.tables for row in table.rows for c in row.cells)
         for expected in ("2026-11-30","2026-12-09","Jane Smith","blank signature field","05/06/2026"):
             self.assertIn(expected,tabletext)
+    def test_inline_code_citations_and_related_context_status_audit(self):
+        from dify_backend import Evidence
+        from source_verification import verify_report_references
+        from report_consistency import review_statuses
+        from ai_report_export import report_text
+        source="DOC-292fecb55fff62df50d21b9b"
+        evidence=[Evidence(source,f"line:{i}","synthetic") for i in range(1,5)]
+        raw=f"Original (`{source}`, `line:2`–`line:4`; `line:1`). `contract.txt`, `line:3`. `nonexistent.pdf`, `page:1`.\n| `{source}` | Contract | Authorized amount (`line:2`; `line:3`) |"
+        r=verify_report_references(raw,evidence,{source:"contract.txt"})
+        self.assertEqual(r["count"],6)
+        self.assertEqual(r["unresolved"],1)
+        self.assertEqual(r["references"][3]["source_id"],"nonexistent.pdf")
+        draft="## 1. Summary\n- **Request 3 — Voucher**: PARTIALLY PRODUCED. Only context.\n| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties | Supporting evidence |\n|---|---|---|---|---|---|---|\n| 3 | voucher and proof | **PARTIALLY PRODUCED** | correspondence is related context | Neither voucher nor proof of payment is attached. | Verify | citation |"
+        findings=review_statuses(draft)
+        self.assertEqual(len(findings),1)
+        text=report_text({"global_report_candidate":draft,"status_consistency_review":findings})
+        self.assertIn("Related records only; requested components not identified (review)",text)
+        self.assertIn("Request-status consistency review",text)
+        self.assertNotIn("| **PARTIALLY PRODUCED** |",text)
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

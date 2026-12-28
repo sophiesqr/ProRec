@@ -22,32 +22,70 @@ def verify_claims(claims,evidence):
     return results
 
 
-def reference_candidates(report):
-    """Recognize canonical citation markup and the live workflow's DOC line/page citations."""
+def reference_candidates(report,source_names=None):
+    """Recognize canonical, natural, and inline-code line/page citations."""
     import re
+    source_names=source_names or {}
+    by_name={}
+    for source_id,name in source_names.items():
+        by_name.setdefault(name,[]).append(source_id)
+    aliases={name:ids[0] for name,ids in by_name.items() if len(ids)==1}
+    def resolve(source):
+        source=source.strip().strip("`").strip()
+        return aliases.get(source,source)
+    base=r"(?:DOC|SYN)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    tokens=sorted(aliases,key=len,reverse=True)
+    file_pattern=r"[A-Za-z0-9_.-]+\.(?:pdf|txt|docx|xlsx|csv|eml|png|jpg|jpeg|tiff?)"
+    source_pattern="(?:"+("|".join(re.escape(n) for n in tokens)+"|" if tokens else "")+file_pattern+"|"+base+")"
+    loc_pattern=r"`?(?P<kind>lines?|pages?)\s*:?\s*(?P<start>\d+)`?(?:\s*[-–—]\s*`?(?:(?:lines?|pages?)\s*:?\s*)?(?P<end>\d+)`?)?(?![\d-])"
     seen=[]
     for m in re.finditer(r"\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]",report):
         seen.append((m.start(),m.end()))
-        source,locator=(v.strip() for v in m.groups())
-        yield {"source_id":source,"locator":locator,"locators":[locator],"syntax":"canonical"}
-    natural=r"(?<![A-Za-z0-9-])((?:DOC|SYN)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*,\s*(lines?|pages?)\s*:?\s*(\d+)(?:\s*[-–—]\s*(\d+))?(?![\d-])"
-    for m in re.finditer(natural,report,re.I):
-        if any(a<=m.start()<b for a,b in seen):continue
-        source,kind,start,end=m.groups();kind=kind.casefold().rstrip("s")
-        first=int(start);last=int(end) if end else first
-        # Avoid exhausting resources or assuming a reversed/huge range is valid.
+        source,locator=(v.strip().strip("`") for v in m.groups())
+        yield {"source_id":resolve(source),"locator":locator,"locators":[locator],"syntax":"canonical"}
+    def entry(source,m):
+        kind=m["kind"].casefold().rstrip("s");first=int(m["start"]);last=int(m["end"]) if m["end"] else first
         locs=[f"{kind}:{n}" for n in range(first,last+1)] if 0<first<=last and last-first<200 else []
-        display=f"{kind}:{first}"+(f"–{last}" if end else "")
-        yield {"source_id":source,"locator":display,"locators":locs,"syntax":"line/page citation"}
+        return {"source_id":resolve(source),"locator":f"{kind}:{first}"+(f"–{last}" if m["end"] else ""),
+                "locators":locs,"syntax":"line/page citation"}
+    natural=re.compile(r"(?<![A-Za-z0-9-])`?(?P<source>"+source_pattern+r")`?\s*,\s*"+loc_pattern,re.I)
+    locator=re.compile(loc_pattern,re.I)
+    for m in natural.finditer(report):
+        if any(a<=m.start()<b for a,b in seen):continue
+        seen.append((m.start(),m.end()))
+        yield entry(m["source"],m)
+        # Additional locators separated by semicolons/commas inherit only the
+        # immediately stated source, not a source across unrelated sentences.
+        cursor=m.end()
+        while True:
+            sep=re.match(r"\s*[;,]\s*",report[cursor:])
+            if not sep:break
+            n=locator.match(report,cursor+sep.end())
+            if not n:break
+            seen.append((n.start(),n.end()));yield entry(m["source"],n);cursor=n.end()
+    # A document-inventory row with exactly one explicit source ID/name in its
+    # first cell can cite that document's locators without repeating its name.
+    offset=0
+    firstcell=re.compile(r"^\s*\|\s*`?("+source_pattern+r")`?\s*\|",re.I)
+    for line in report.splitlines(keepends=True):
+        h=firstcell.match(line)
+        if h:
+            sources={resolve(x.group()) for x in re.finditer(source_pattern,line,re.I)}
+            if len(sources)==1:
+                for m in locator.finditer(line):
+                    absolute=offset+m.start()
+                    if not any(a<=absolute<b for a,b in seen):
+                        seen.append((absolute,offset+m.end()));yield entry(h[1],m)
+        offset+=len(line)
 
-def verify_report_references(report,evidence):
-    """Verify the cited original locator(s); this does not verify factual entailment."""
+def verify_report_references(report,evidence,source_names=None):
+    """Verify cited original locators, not factual entailment or claim completeness."""
     index={(str(e.source_id),str(e.locator)) for e in evidence}
     refs=[]
-    for candidate in reference_candidates(report):
+    for candidate in reference_candidates(report,source_names):
         locators=candidate.pop("locators")
         missing=[loc for loc in locators if (candidate["source_id"],loc) not in index]
         refs.append({**candidate,"status":"LOCATOR FOUND" if locators and not missing else "REVIEW REQUIRED","missing_locators":missing})
     return {"references":refs,"count":len(refs),"unresolved":sum(r["status"]!="LOCATOR FOUND" for r in refs),
             "status":"REVIEW REQUIRED" if not refs or any(r["status"]!="LOCATOR FOUND" for r in refs) else "LOCATORS FOUND",
-            "limitation":"Canonical and explicit line/page citations checked; uncited claims, quotations and factual entailment not verified."}
+            "limitation":"Canonical and explicit line/page citations, including inline-code and unique filename references, checked. Uncited claims, quotations and factual entailment not verified."}

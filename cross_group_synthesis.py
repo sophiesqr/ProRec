@@ -5,7 +5,7 @@ from dify_synthesis import SynthesisClient
 from source_verification import verify_report_references
 from targeted_evidence import retrieve
 
-def synthesize_selected(requests,batches,group_execution,*,authorized=False,client_factory=SynthesisClient,budget=120000):
+def synthesize_selected(requests,batches,group_execution,*,authorized=False,client_factory=SynthesisClient,budget=120000,source_names=None):
     if not authorized:
         raise ValueError("Explicit external processing authorization required")
     if not group_execution.get("all_groups_reported"):
@@ -29,7 +29,7 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
     except (WorkflowError,ValueError):
         return {"status":"TARGETED SYNTHESIS FAILED","coverage":coverage,"report":None}
     return {"status":"LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS","coverage":coverage,
-            "report":result["report"],"citation_review":verify_report_references(result["report"],list(requests)+chosen),
+            "report":result["report"],"citation_review":verify_report_references(result["report"],list(requests)+chosen,source_names),
             "selected_sources":[{"source_id":e.source_id,"locator":e.locator} for e in chosen],
             "selection_provenance":selection["selection_provenance"],
             "request_identifier_coverage":selection["request_identifier_coverage"],

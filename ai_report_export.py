@@ -8,7 +8,7 @@ def calibrated_draft(draft):
     The original model wording remains unchanged in the JSON ledger.
     """
     import re
-    value=re.sub(r"\*\*fully produced\*\*", "**Record identified; completeness unverified**",draft,flags=re.I)
+    value=re.sub(r"\*\*fully produced([.!])?\*\*",r"**Record identified; completeness unverified\1**",draft,flags=re.I)
     value=re.sub(r"(?i)\bFully produced based on (?:the )?supplied record identification\.",
                  "Record identified in the supplied production; completeness unverified.",value)
     return value
@@ -36,8 +36,16 @@ def report_text(ledger):
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
     display=calibrated_draft(draft)
+    consistency=ledger.get("status_consistency_review") or []
+    if consistency:
+        from report_consistency import qualify_statuses
+        display=qualify_statuses(display,[f for f in consistency])
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
     lines.extend([display,""])
+    if consistency:
+        lines.append("## Request-status consistency review")
+        for finding in consistency:lines.append(f"Request {finding['request_item']}: {finding['reason']}")
+        lines.append("Original model status and reconciliation row are preserved in the JSON ledger.")
     discovery=ledger.get("discovery_inventory") or {}
     if discovery.get("signals") or discovery.get("people_candidates"):
         lines.extend(["## Additional evidence discovery leads",discovery["scope"]])

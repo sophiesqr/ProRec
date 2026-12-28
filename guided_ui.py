@@ -1,0 +1,168 @@
+"""Cloud-only guided investigation experience. Existing workbench remains available."""
+import json
+
+PAGE=r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProRec | Guided investigation</title><style>
+:root{color-scheme:light;--navy:#20334c;--teal:#205d62;--ink:#243341;--muted:#627083;--line:#dce5eb;--bg:#f5f7f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:16px/1.55 system-ui,sans-serif;color:var(--ink)}
+header{background:var(--navy);color:white;padding:18px max(20px,calc((100% - 980px)/2));display:flex;justify-content:space-between;align-items:center;gap:18px}
+header strong{font:700 28px Georgia,serif}header a{color:white;font-size:13px;text-decoration:underline}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+h1,h2,h3{color:var(--navy);line-height:1.25}h1{font:700 clamp(31px,5vw,43px)/1.13 Georgia,serif;margin:0 0 12px}h2{font-size:24px;margin:0 0 10px}h3{font-size:17px}
+p{margin:8px 0 14px}.muted{color:var(--muted)}.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:750}
+.card{background:white;border:1px solid var(--line);border-radius:12px;padding:24px;margin:18px 0;box-shadow:0 3px 12px #20334c08}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.step{border-top:4px solid var(--line);padding-top:9px;color:var(--muted);font-size:14px}.step.current{border-color:var(--teal);color:var(--teal);font-weight:700}.step.done{border-color:#83b7b1;color:var(--navy)}
+.choice{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.files{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.file-box{border:1px solid var(--line);border-radius:9px;padding:14px;background:#fbfcfd}.file-box strong{display:block;color:var(--navy)}input[type=file]{max-width:100%;margin:12px 0}input[type=password],select{border:1px solid #bcc9d4;border-radius:6px;padding:10px;font:inherit;width:min(390px,100%)}label{display:block;margin:12px 0}button{border:0;background:var(--navy);color:white;border-radius:7px;padding:11px 16px;font:600 15px system-ui;cursor:pointer}button.secondary{background:#e9eef3;color:var(--navy)}button:disabled{opacity:.45;cursor:not-allowed}button:hover:not(:disabled){filter:brightness(1.12)}
+.notice{background:#edf6f6;border-left:4px solid var(--teal);padding:13px;border-radius:5px}.error{color:#9b332b;border-left:3px solid #9b332b;padding-left:8px;white-space:pre-wrap}
+progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--line);padding:9px;vertical-align:top;text-align:left;overflow-wrap:anywhere}th{background:var(--navy);color:white}tr:nth-child(even){background:#f7fafb}.table-scroll{overflow-x:auto;margin-bottom:16px}details{margin:16px 0}summary{cursor:pointer;font-weight:650;color:var(--navy)}
+[hidden]{display:none!important}.small{font-size:13px}.pill{display:inline-block;padding:4px 10px;background:#e5f1f0;color:var(--teal);border-radius:20px;font-size:13px;font-weight:600}
+@media(max-width:720px){.files{grid-template-columns:1fr}.card{padding:16px}.steps{gap:5px}.step{font-size:12px}header{padding:14px 16px}td,th{min-width:100px}}
+</style></head><body>
+<header><strong>ProRec</strong><a href="/">Advanced workbench</a></header><main>
+<p class="eyebrow">Public records intelligence • Guided preview</p>
+<h1>Investigate your records.</h1><p class="muted">Compare what was requested with what was produced. Discover gaps, relationships, discrepancies and source-cited follow-up questions.</p>
+<div class="choice"><button id="demo-open" class="secondary">Explore a fictional example</button><button id="resume-load" class="secondary">Resume a previous investigation</button></div>
+<div id="resume" class="card" hidden><h3>Previously extracted investigations</h3><label>Choose a run <select id="resume-jobs"></select></label><button id="resume-use">Continue</button><p id="resume-status" role="status"></p></div>
+<div id="demo" class="card" hidden><span class="pill">Illustrative fictional case • no AI call</span><h2>What a records investigation can reveal</h2><p>A fictional request sought contract CN-100, invoice INV-300, and payment voucher PV-400. The two identified records show an amount discrepancy, and correspondence states the payment evidence was not attached.</p>
+<div class="table-scroll"><table><thead><tr><th>Requested record</th><th>Preliminary finding</th><th>Source</th></tr></thead><tbody>
+<tr><td>Contract CN-100</td><td>Record identified; completeness unverified. Authorization: $1,200.</td><td>contract.txt, lines 2–4</td></tr>
+<tr><td>Invoice INV-300</td><td>Record identified; $1,350, $150 above the stated contract amount.</td><td>invoice.txt, lines 2–4</td></tr>
+<tr><td>Payment voucher and proof</td><td>Reference only; no voucher or proof identified in the sample.</td><td>correspondence.txt, line 3</td></tr></tbody></table></div>
+<h3>Next questions</h3><ul><li>Request the voucher and proof of payment tied to INV-300.</li><li>Request any amendment or authorization explaining the $150 difference.</li><li>Confirm complete execution and signature evidence.</li></ul>
+<p class="muted small">This is a curated demonstration, not a new live model response or a legal determination.</p><button id="demo-close" class="secondary">Close example</button></div>
+<div class="steps"><div id="step1" class="step current">1 · Upload records</div><div id="step2" class="step">2 · Review and analyze</div><div id="step3" class="step">3 · Read your report</div></div>
+<section id="upload-card" class="card"><h2>1. Add your records</h2><p>Put the documents into the appropriate group once. We use these choices throughout the investigation.</p>
+<div class="files">
+<label class="file-box"><strong>Records requests</strong><small>Original and supplemental requests</small><input id="request-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label>
+<label class="file-box"><strong>Records produced</strong><small>Contracts, invoices, records, attachments</small><input id="production-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label>
+<label class="file-box"><strong>Correspondence</strong><small>Custodian responses, emails, letters</small><input id="correspondence-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label></div>
+<p id="file-total" class="muted small">Choose your files above.</p>
+<label><input type="checkbox" id="public-only"> I will upload only public, non-sensitive records and independently verify the results.</label>
+<button id="start">Review and extract records</button> <button id="discard" class="secondary" hidden>Discard staged upload</button>
+<p id="upload-status" role="status"></p></section>
+<section id="review-card" class="card" hidden><h2>2. Review and analyze</h2><p id="review-summary" role="status"></p><progress id="progress" hidden></progress>
+<div id="role-review"></div><button id="prepare" class="secondary" hidden>Confirm document roles</button>
+<div id="plan" hidden><p id="plan-summary" class="notice"></p>
+<details id="access-details"><summary>Authorized AI analysis</summary><p>Enter your private ProRec access code to run live AI. The code is not a provider API key.</p>
+<label>AI access code <input id="secret" type="password" autocomplete="off"></label>
+<label><input id="consent" type="checkbox"> I authorize sending the selected public, non-sensitive evidence to the AI service and understand possible charges.</label>
+<button id="run" disabled>Run AI investigation</button></details>
+<p class="small"><a id="preliminary" target="_blank" rel="noopener noreferrer">Optional: preliminary rule-based review (not the AI report)</a></p></div>
+<p id="analysis-status" role="status"></p><button id="check-status" class="secondary" hidden>Check analysis status</button></section>
+<section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="ledger" class="secondary">Download evidence ledger</button></div><article id="report"></article><div id="details"></div></section>
+<p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity; download your reports before leaving. Local deletion does not erase external AI-provider data.</p></main>
+<script>
+"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,inventory=[],pollGeneration=0;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function fail(message){$("error").hidden=false;$("error").textContent=message}
+function clearError(){$("error").hidden=true;$("error").textContent=""}
+function step(n){for(let i=1;i<=3;i++){$("step"+i).className="step"+(i<n?" done":i===n?" current":"")}}
+function lockUpload(yes){busy=yes;for(const id of ["request-files","production-files","correspondence-files","public-only","start"])$(id).disabled=yes;}
+async function api(path,payload,raw=null,name=null){
+ const options={method:payload===undefined&&raw===null?"GET":"POST",headers:{"X-LexAudit-Token":token},cache:"no-store"};
+ if(raw!==null){options.body=raw;options.headers["Content-Type"]="application/octet-stream";options.headers["X-File-Name"]=encodeURIComponent(name);}
+ else if(payload!==undefined){options.body=JSON.stringify(payload);options.headers["Content-Type"]="application/json";}
+ const r=await fetch(path,options);let d;try{d=await r.json()}catch(_){throw Error("The server response could not be read. Check investigation status before retrying.");}
+ if(!r.ok)throw Error(d.error||"Request failed");return d;
+}
+const inputs=[["request-files","request"],["production-files","production"],["correspondence-files","correspondence"]];
+function files(){return inputs.flatMap(([id,category])=>Array.from($(id).files,file=>({file,category})));}
+for(const [id] of inputs)$(id).onchange=()=>{$("file-total").textContent=files().length+" files selected · "+(files().reduce((n,x)=>n+x.file.size,0)/1e6).toFixed(2)+" MB";};
+$("demo-open").onclick=()=>{$("demo").hidden=false;$("demo").scrollIntoView({behavior:"smooth"})};
+$("demo-close").onclick=()=>{$("demo").hidden=true};
+async function startStaged(){
+ lockUpload(true);$("upload-status").textContent="Starting extraction…";$("discard").hidden=true;
+ try{await api("/start/"+job,{});staged=false;$("start").hidden=true;await monitorExtraction();}
+ catch(e){
+  if(e.message.includes("Another cloud analysis is running")){busy=false;$("start").disabled=false;$("start").textContent="Retry analysis";$("discard").hidden=false;$("upload-status").textContent="The server is busy. Your uploads are retained; wait and click Retry analysis.";return;}
+  // Start may have been accepted even if its response was lost.
+  try{const status=await api("/status/"+job);if(["queued","ingesting","reporting","complete","failed"].includes(status.state)){staged=false;$("start").hidden=true;await monitorExtraction();return;}}catch(_){}
+  fail("Unable to confirm the extraction start. Resume this investigation before retrying. "+e.message);busy=false;$("start").disabled=false;$("discard").hidden=false;
+ }
+}
+$("start").onclick=async()=>{
+ if(busy)return;clearError();if(staged){await startStaged();return;}
+ const list=files();if(!$("public-only").checked||!list.some(x=>x.category==="request")||!list.some(x=>x.category!=="request")){fail("Select at least one request and one supplied record or correspondence, and confirm the public-record notice.");return;}
+ if(new Set(list.map(x=>x.file.name.toLowerCase())).size!==list.length){fail("Use distinct filenames for each uploaded document.");return;}
+ lockUpload(true);try{
+ const d=await api("/new",{mode:"mixed",confirmed:true});job=d.id;sessionStorage.setItem("prorec-guided-job",job);
+ for(let i=0;i<list.length;i++){$("upload-status").textContent="Uploading "+(i+1)+" of "+list.length+"…";await api("/upload/"+job,undefined,list[i].file,list[i].file.name);}
+ await api("/categories/"+job,Object.fromEntries(list.map(x=>[x.file.name,x.category])));staged=true;await startStaged();
+ }catch(e){if(job&&!staged){try{await api("/discard/"+job,{});sessionStorage.removeItem("prorec-guided-job");job=null;}catch(_){}}lockUpload(false);fail(e.message)}
+};
+$("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your originals remain unchanged."))return;try{await api("/discard/"+job,{});job=null;staged=false;sessionStorage.removeItem("prorec-guided-job");$("discard").hidden=true;$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";lockUpload(false);}catch(e){fail(e.message)}};
+async function monitorExtraction(){
+ const generation=++pollGeneration;step(2);$("review-card").hidden=false;$("progress").hidden=false;$("progress").removeAttribute("value");
+ while(generation===pollGeneration){let s;try{s=await api("/status/"+job)}catch(e){fail("Status unavailable. Resume this investigation to check before restarting. "+e.message);return;}
+ $("review-summary").textContent=s.message||"Extracting and indexing your records…";
+ if(s.state==="complete"||s.state==="failed"){$("progress").hidden=true;busy=false;await loadInventory();return;}
+ if(s.state==="discarded"){fail("This investigation was discarded.");return;}await sleep(1600);}
+}
+async function loadInventory(){
+ step(2);$("review-card").hidden=false;$("progress").hidden=true;
+ try{inventory=await api("/ai/inventory",{job_id:job})}catch(e){fail("No usable extraction inventory is available. "+e.message);return;}
+ $("review-summary").textContent=inventory.length+" indexed files. Confirmed upload categories are carried forward.";
+ $("role-review").replaceChildren();let unknown=false;for(const d of inventory){
+ const row=document.createElement("label");row.textContent=d.path+" ("+d.status+") ";const select=document.createElement("select");select.dataset.id=d.id;
+ for(const [value,label] of [["","Choose role"],["request","Records request"],["production","Production or correspondence"]]){const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);}
+ if(["request","production"].includes(d.suggested_role))select.value=d.suggested_role;else unknown=true;
+ row.append(select);$("role-review").append(row);select.onchange=()=>{prepared=null;$("plan").hidden=true;$("prepare").hidden=false;};
+ }
+ $("prepare").hidden=!unknown;
+ if(!unknown)await prepare();
+}
+async function prepare(){
+ clearError();let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
+ const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
+ try{const p=await api("/ai/preflight",selection);$("plan").hidden=false;
+ const n=p.maximum_planned_workflow_calls;prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n?{...selection,approved_calls:n}:null;
+ const issue=p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ";
+ $("plan-summary").textContent=issue+(prepared?"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+". No AI calls have been made.":"AI analysis is not yet ready. Review the extraction and document roles.");
+ $("preliminary").href="/reports?run="+encodeURIComponent(job);$("prepare").hidden=true;updateRun();
+ }catch(e){fail(e.message);}
+}
+$("prepare").onclick=prepare;
+function updateRun(){$("run").disabled=!(prepared&&$("secret").value.length&&$("consent").checked);}
+$("secret").oninput=updateRun;$("consent").onchange=updateRun;
+$("run").onclick=async()=>{if(!prepared||!$("consent").checked)return;clearError();if(!confirm("Authorize up to "+prepared.approved_calls+" AI workflow calls and possible charges?"))return;
+ const payload={...prepared,operator_secret:$("secret").value,consent:true};$("run").disabled=true;$("analysis-status").textContent="Submitting authorized investigation…";
+ try{await api("/ai/execute",payload);$("secret").value="";prepared=null;await monitorAI();}
+ catch(e){$("secret").value="";prepared=null;fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;}
+};
+async function monitorAI(){
+ let generation=++pollGeneration;step(2);$("progress").hidden=false;
+ while(generation===pollGeneration){let s;try{s=await api("/ai/status",{job_id:job})}catch(e){fail("Status unavailable. Check before retrying. "+e.message);$("check-status").hidden=false;return;}
+ $("analysis-status").textContent=({"batch analysis":"Reviewing the provided records…","reconciliation":"Reconciling the evidence…","source verification":"Checking source references…","limited cross-group synthesis":"Connecting related records across groups…"})[s.stage]||s.message||s.state;
+ if(s.total_batches){$("progress").max=s.total_batches;$("progress").value=s.completed_batches||0;}else $("progress").removeAttribute("value");
+ if(s.state==="complete"){$("progress").hidden=true;await showReport();return;}
+ if(s.state==="failed"||s.state==="idle"){$("progress").hidden=true;$("check-status").hidden=false;if(s.state==="idle"){$("prepare").hidden=false;fail("No AI run is active. Prepare again before entering the access code.");}else fail("The AI analysis did not complete. No automatic retry.");return;}await sleep(2200);}
+}
+$("check-status").onclick=monitorAI;
+function element(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
+function renderMarkdown(target,text,names){const alias=s=>{for(const [id,name] of Object.entries(names))s=s.split(id).join(name);return s;};
+ const inline=(parent,s)=>{for(const token of alias(s).split(/(\*\*[^*]+\*\*|`[^`]+`)/g)){const bold=token.startsWith("**")&&token.endsWith("**");const e=element(bold?"strong":"span",bold?token.slice(2,-2):token.startsWith("`")&&token.endsWith("`")?token.slice(1,-1):token);parent.append(e);}};
+ const split=s=>{s=s.trim();return s.startsWith("|")&&s.endsWith("|")?s.slice(1,-1).split(/\|(?![^\[]*\])/).map(x=>x.trim()):null;};
+ const lines=text.split(/\r?\n/);for(let i=0;i<lines.length;i++){const line=lines[i].trim();if(!line||line==="END OF LEXAUDIT REPORT")continue;const header=split(line),sep=i+1<lines.length?split(lines[i+1]):null;if(header&&sep&&sep.every(x=>/^:?-{3,}:?$/.test(x.replace(/\s/g,"")))){i++;const wrapper=element("div");wrapper.className="table-scroll";const table=element("table");const add=(cells,head)=>{const tr=element("tr");for(const cell of cells){const td=element(head?"th":"td");inline(td,cell);tr.append(td)}table.append(tr)};add(header,true);while(i+1<lines.length){const row=split(lines[i+1]);if(!row||row.length!==header.length)break;i++;add(row,false)}wrapper.append(table);target.append(wrapper);continue;}
+ const head=/^#{1,6}\s+/.test(line),p=element(head?"h3":"p");inline(p,line.replace(/^#{1,6}\s+/,"").replace(/^[-*]\s+/,"• "));target.append(p);}
+}
+async function showReport(){
+ try{const ledger=await api("/ai/result",{job_id:job});const draft=ledger.global_report_candidate||(ledger.limited_cross_group_draft||{}).report||ledger.fallback_report||"No consolidated draft is available.";
+ $("report-card").hidden=false;const scope=ledger.global_report_candidate?"Report generated from supplied records. Completeness has not been independently verified.":(ledger.limited_cross_group_draft||{}).report?"This report is limited to the selected original evidence. Do not treat it as exhaustive.":"Only batch-local findings are available; no consolidated conclusion."; $("report-summary").textContent=scope+" Review original sources before relying on findings.";step(3);$("report").replaceChildren();$("details").replaceChildren();
+ const names=Object.fromEntries((ledger.manifest&&ledger.manifest.documents||[]).map(d=>[d.id,d.path]));renderMarkdown($("report"),draft.replace(/\*\*fully produced([.!])?\*\*/gi,"**Record identified; completeness unverified$1**"),names);
+ const t=ledger.event_timelines||{};for(const [key,title] of [["underlying_events","Underlying events"],["records_investigation","Records investigation timeline"],["dates_for_review","Other dates requiring review"]]){const rows=t[key]||[];if(!rows.length)continue;const details=element("details"),summary=element("summary",title+" ("+rows.length+")");details.append(summary);for(const row of rows.slice(0,250))details.append(element("p",(row.date||row.date_text)+" · "+row.event+" · "+(names[row.source_id]||row.source_id)+", "+row.locator));$("details").append(details);}
+ const cov=ledger.report_coverage||{};const details=element("details"),summary=element("summary","Evidence coverage and verification");details.append(summary,element("p",(cov.not_considered_files||0)+" files not considered; "+(cov.partial_or_flagged_files||0)+" flagged or partial. Download the complete evidence ledger for detailed citations and coverage."));$("details").append(details);
+ $("report-card").scrollIntoView({behavior:"smooth"});
+ }catch(e){fail(e.message)}
+}
+async function download(kind){
+ try{const r=await fetch("/ai/export",{method:"POST",headers:{"Content-Type":"application/json","X-LexAudit-Token":token},body:JSON.stringify({job_id:job,format:kind})});if(!r.ok)throw Error("Export unavailable. Try the evidence ledger.");const url=URL.createObjectURL(await r.blob()),a=element("a");a.href=url;a.download="ProRec-investigative-draft."+kind;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e.message)}
+}
+$("word").onclick=()=>download("docx");$("pdf").onclick=()=>download("pdf");
+$("ledger").onclick=async()=>{try{const value=await api("/ai/result",{job_id:job});const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"})),a=element("a");a.href=url;a.download="ProRec-evidence-ledger.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e.message)}};
+$("resume-load").onclick=async()=>{clearError();$("resume").hidden=false;try{const jobs=await api("/ai/jobs",{});$("resume-jobs").replaceChildren();for(const j of jobs)$("resume-jobs").append(new Option(j.id+" ("+j.files+" files)",j.id));$("resume-status").textContent=jobs.length?"Select a completed extraction.":"No completed investigations in this session."; }catch(e){fail(e.message)}};
+$("resume-use").onclick=async()=>{job=$("resume-jobs").value;if(!job)return;sessionStorage.setItem("prorec-guided-job",job);await resumeJob();};
+async function resumeJob(){try{const s=await api("/ai/status",{job_id:job});$("upload-card").hidden=true;$("review-card").hidden=false;if(s.state==="complete"){await showReport();return;}if(s.state==="running"){await monitorAI();return;}await loadInventory();}catch(e){try{const s=await api("/status/"+job);if(["queued","ingesting","reporting"].includes(s.state)){await monitorExtraction();return;}if(s.state==="complete"||s.state==="failed"){await loadInventory();return;}}catch(_){}sessionStorage.removeItem("prorec-guided-job");job=null;fail("Unable to resume the previous session. Start a new investigation if necessary.");}}
+$("delete").onclick=async()=>{if(!confirm("Delete all local temporary records and reports for this session? Download reports first."))return;try{await api("/session/delete",{confirm_delete:true});sessionStorage.removeItem("prorec-guided-job");window.location.reload();}catch(e){fail(e.message);}};
+const prior=sessionStorage.getItem("prorec-guided-job");if(prior){job=prior;resumeJob();}
+</script></body></html>'''
+
+def guided_html(token):
+    return PAGE.replace("__TOKEN__",json.dumps(token))

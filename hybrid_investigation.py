@@ -41,6 +41,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
             break
     notify("reconciliation",sum(r["status"]=="succeeded" for r in results))
     ledger=reconcile_ledger(p,results)
+    source_names={d["id"]:d["path"] for d in ledger["manifest"]["documents"]}
     from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
     if len(p["batches"])==1 and ledger["all_planned_batches_reported"]:
@@ -49,12 +50,12 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     elif grouped and ledger["all_planned_batches_reported"]:
         from hierarchical_execution import execute_groups
         try:
-            ledger["group_execution"]=execute_groups(p["requests"],p["batches"],results,authorized=authorized,max_group_runs=max_group_runs)
+            ledger["group_execution"]=execute_groups(p["requests"],p["batches"],results,authorized=authorized,max_group_runs=max_group_runs,source_names=source_names)
             ledger["global_status"]=ledger["group_execution"]["global_status"]
             if enable_targeted and ledger["group_execution"]["all_groups_reported"]:
                 from cross_group_synthesis import synthesize_selected
                 notify("limited cross-group synthesis",len(results))
-                ledger["limited_cross_group_draft"]=synthesize_selected(p["requests"],p["batches"],ledger["group_execution"],authorized=authorized)
+                ledger["limited_cross_group_draft"]=synthesize_selected(p["requests"],p["batches"],ledger["group_execution"],authorized=authorized,source_names=source_names)
                 ledger["global_status"]="GROUPS REVIEWED - EXHAUSTIVE GLOBAL SYNTHESIS NOT ESTABLISHED"
         except (ValueError,WorkflowError):
             ledger["global_status"]="GROUP EXECUTION BLOCKED - NO GLOBAL ABSENCE FINDINGS"
@@ -78,7 +79,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     # Check each draft only against the evidence actually sent to that individual batch.
     for b,evidence in zip(ledger["batches"],p["batches"]):
         if b["status"]=="reported":
-            b["citation_review"]=verify_report_references(b["report"],p["requests"]+evidence)
+            b["citation_review"]=verify_report_references(b["report"],p["requests"]+evidence,source_names)
     if ledger.get("fallback_report"):
         refs=[]
         reviews=[b["citation_review"] for b in ledger["batches"] if "citation_review" in b]
@@ -93,8 +94,11 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     notify("source verification",sum(r["status"]=="succeeded" for r in results))
     if ledger["global_report_candidate"]:
         from source_verification import verify_report_references
-        ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b])
+        ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b],source_names)
     ledger["cross_batch_identifier_index"]=build_index(p["requests"],p["batches"])
+    from report_consistency import review_statuses
+    primary_draft=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report")
+    ledger["status_consistency_review"]=review_statuses(primary_draft)
     from discovery_inventory import discover
     ledger["discovery_inventory"]=discover([e for b in p["batches"] for e in b])
     from event_timelines import timelines
