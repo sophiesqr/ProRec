@@ -32,6 +32,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
             results.append({"batch_id":key,"status":"failed"})
             break
     ledger=reconcile_ledger(p,results)
+    from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
     if len(p["batches"])==1 and ledger["strict_extraction_coverage_gate"]:
         ledger["global_report_candidate"]=results[0]["report"]
@@ -56,5 +57,6 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     if ledger["global_report_candidate"]:
         from source_verification import verify_report_references
         ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b])
+    ledger["cross_batch_identifier_index"]=build_index(p["requests"],p["batches"])
     save_ledger(output_path,ledger)
     return ledger
