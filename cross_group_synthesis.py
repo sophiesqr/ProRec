@@ -4,7 +4,6 @@ from dify_backend import WorkflowError,packet
 from dify_synthesis import SynthesisClient
 from source_verification import verify_report_references
 from targeted_evidence import retrieve
-from global_evidence_index import build_index
 
 def synthesize_selected(requests,batches,group_execution,*,authorized=False,client_factory=SynthesisClient,budget=120000):
     if not authorized:
@@ -13,7 +12,7 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
         raise ValueError("Complete group reporting required")
     evidence=[e for b in batches for e in b]
     query=" ".join(e.text for e in requests)
-    selection=retrieve(query,evidence,budget=budget)
+    selection=retrieve(query,evidence,budget=budget,request_queries=[e.text for e in requests])
     chosen=selection["evidence"]
     coverage=selection["manifest"]
     payload={"scope":"SELECTED EVIDENCE ONLY; NOT AN EXHAUSTIVE INVESTIGATION. Provide leads only. Do not conclude global absence, fulfillment or legal compliance. Group drafts are unverified and not evidence.",
