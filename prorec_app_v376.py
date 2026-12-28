@@ -226,10 +226,35 @@ def group_pages(occ):
         if o['quote'] not in p['identifiers']:p['identifiers'].append(o['quote'])
     return list(pages.values())
 
+def line_numbered_candidates(request_units):
+    """Recover simple consecutive numbered TXT/paragraph items stored as separate units.
+    Preserve each original source locator and span. Multi-line item scope remains unverified.
+    """
+    by_file={}
+    for file,locator,text,mentions in request_units:
+        loc=re.fullmatch(r"(line|paragraph):(\d+)",locator)
+        if loc:by_file.setdefault((file,loc[1]),[]).append((int(loc[2]),locator,text))
+    out={}
+    for (file,_),units in by_file.items():
+        matched=[]
+        for ordinal,locator,text in sorted(units):
+            m=ITEM_MARKER.match(text)
+            if m and len(list(ITEM_MARKER.finditer(text)))==1:
+                matched.append((ordinal,locator,text,m))
+        numbers=[int(m.group(1)) for _,_,_,m in matched]
+        if len(numbers)<2 or numbers!=list(range(1,len(numbers)+1)):continue
+        for ordinal,locator,text,m in matched:
+            end=len(text.rstrip())
+            out[file,locator]=[{"number":int(m.group(1)),"start":m.start(),"end":end,
+                "quote":text[m.start():end],"boundary":"numbered_line_or_paragraph_review_boundary"}]
+    return out
+
+
 def item_comparisons(request_units, index, roles, metadata):
     rows=[];unsegmented=[]
+    line_candidates=line_numbered_candidates(request_units)
     for file,locator,text,mentions in request_units:
-        items=numbered_items(text)
+        items=numbered_items(text) or line_candidates.get((file,locator),[])
         if not items:
             unsegmented.append({'file':file,'locator':locator,'reason':'No consecutive numbered list starting at 1 detected; manual item identification required.'});continue
         for item in items:
@@ -250,6 +275,19 @@ def item_comparisons(request_units, index, roles, metadata):
 # start of a header line. A body reference is deliberately not enough.
 def primary_headers(doc):
     if doc['classification']=='unresolved':return []
+    # Text files are stored one line at a time, so use only the explicit document
+    # title family in early line units and retain the original locator/span.
+    families={'agreement':r'(?:executed\s+)?contract','invoice_or_bill':r'invoice','payment':r'payment voucher'}
+    family=families.get(doc['classification'])
+    if family and Path(doc['path']).suffix.lower()=='.txt':
+        hits=[]
+        for u in doc['units']:
+            if not re.fullmatch(r'line:[1-8]',u['locator']) or u['method'] in ('error','metadata','none'):continue
+            t=u['text']
+            if re.search(r'(?i)\b(?:referenced in|requested by|not attached|not provided|not included|not supplied|was not)\b',t):continue
+            h=re.match(r'(?i)^\s*'+family+r'\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\b',t)
+            if h:hits.append({'identifier':h[1].upper(),'locator':u['locator'],'start':0,'end':len(t),'quote':t})
+        return hits if len({h['identifier'] for h in hits})==1 else []
     first=[u for u in doc['units'] if u['locator']=='page:1' and u['method'] not in ('error','metadata','none')]
     if len(first)!=1:return []
     t=first[0]['text'];out=[]

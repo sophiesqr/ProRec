@@ -1,5 +1,6 @@
 """Exercise a running Docker/Render-like ProRec server without external AI calls."""
-import argparse,http.client,json,re,time
+import argparse,hashlib,http.client,io,json,re,time,zipfile
+from xml.etree import ElementTree as ET
 from pathlib import Path
 
 def smoke(port,host):
@@ -54,6 +55,18 @@ def smoke(port,host):
         time.sleep(.2)
     else:raise AssertionError("Synthetic extraction did not finish")
     assert result["state"]=="complete",result
+    # Test the actual exported rule-based report, not just extraction success.
+    status,_,visual=call("/api/visual-report/"+jid+"?louisiana=1",cookie=cookie,token=token)
+    assert status==200,(status,visual[:1000])
+    for expected in (b"Of 3 numbered request items",b"$150.00",b"No production reference was identified for PV-400",b"Preliminary rule-based review (no AI analysis)"):
+        assert expected in visual,expected
+    digest=hashlib.sha256(visual).hexdigest()
+    status,_,docx=call("/api/full-report/"+jid+"?louisiana=1&format=docx&sha256="+digest,cookie=cookie,token=token)
+    assert status==200,(status,docx[:1000])
+    with zipfile.ZipFile(io.BytesIO(docx)) as archive:
+        text=" ".join(ET.fromstring(archive.read("word/document.xml")).itertext())
+    for expected in ("Of 3 numbered request items","$150.00","PV-400","Preliminary rule-based review (no AI analysis)"):
+        assert expected in text,expected
     inventory=post("/ai/inventory",{"job_id":jid})
     assert len(inventory)==4,inventory
     request=[d["id"] for d in inventory if d["path"]=="request.txt"]

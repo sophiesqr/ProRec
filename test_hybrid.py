@@ -191,6 +191,34 @@ class HybridTest(unittest.TestCase):
         text=report_text({"limited_cross_group_draft":limited})
         for line in ("cn-100 | CANDIDATES OMITTED","cn-999 | NO EXACT MATCH - REVIEW REQUIRED","cn-200 | CANDIDATES INCLUDED"):
             self.assertIn(line,text)
+    def test_line_numbered_requests_and_explicit_amount_variance(self):
+        from prorec_app_v376 import item_comparisons
+        from prorec_app_v393 import explicit_contract_invoice_variances
+        from classify_records_v311 import line_heading_candidates
+        units=[("request.txt",f"line:{i}",text,[]) for i,text in enumerate(
+            ["Fictional request","1. Provide contract CN-100","2. Provide invoice INV-300","3. Provide voucher PV-400"],1)]
+        items,_=item_comparisons(units,{}, {},{})
+        self.assertEqual([i["number"] for i in items],[1,2,3])
+        self.assertEqual([i["locator"] for i in items],["line:2","line:3","line:4"])
+        for i in items:
+            original=next(text for _,loc,text,_ in units if loc==i["locator"])
+            self.assertEqual(original[i["start"]:i["end"]],i["quote"])
+        self.assertFalse(item_comparisons([units[1],units[3]],{}, {},{})[0])
+        self.assertEqual(line_heading_candidates("Executed contract CN-100, vendor fictional")[0]["kind"],"agreement")
+        self.assertFalse(line_heading_candidates("Payment voucher PV-400 is referenced in the ledger."))
+        def doc(path,lines):
+            return {"path":path,"units":[{"locator":f"line:{i}","text":t,"method":"native"} for i,t in enumerate(lines,1)]}
+        docs={"a":doc("contract.txt",["Executed contract CN-100, fictional vendor","Authorized contract amount: $1,200.00"]),
+              "b":doc("invoice.txt",["Invoice INV-300 references executed contract CN-100.","Invoice amount: $1,350.00"])}
+        manifest={d["path"]:{"category":"production"} for d in docs.values()}
+        rows=explicit_contract_invoice_variances(docs,manifest)
+        self.assertEqual(len(rows),1)
+        self.assertIn("$150.00",rows[0]["text"])
+        for ref in rows[0]["evidence"]:
+            original=next(u["text"] for d in docs.values() if d["path"]==ref["file"] for u in d["units"] if u["locator"]==ref["locator"])
+            self.assertEqual(original[ref["start"]:ref["end"]],ref["quote"])
+        docs["b"]["units"][0]["text"]="Invoice INV-300 references executed contract CN-999."
+        self.assertEqual(explicit_contract_invoice_variances(docs,manifest),[])
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

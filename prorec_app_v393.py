@@ -3,6 +3,7 @@ Synthetic development only; no inference, model calls or external services.
 """
 import argparse, copy, hashlib, html, io, re, secrets, threading, unittest, webbrowser, json
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from http.server import ThreadingHTTPServer
@@ -57,7 +58,7 @@ def word_report(tree):
     f=s.footer.paragraphs[0];f.text='Preliminary records review  |  Page ';field=OxmlElement('w:fldSimple');field.set(qn('w:instr'),'PAGE');f._p.append(field)
     for p in (s.header.paragraphs[0],f):
         for r in p.runs:r.font.size=Pt(8);r.font.color.rgb=RGBColor.from_string('647D95')
-    d.core_properties.title='ProRec — Investigative review report';d.core_properties.author='ProRec'
+    d.core_properties.title='ProRec — Preliminary rule-based review';d.core_properties.author='ProRec'
     bookmark_id=0
     def bookmark(p,name):
         nonlocal bookmark_id
@@ -251,7 +252,7 @@ def pdf_report(tree):
         for article in tree.findall('.//article'):
             base.require(norm(text(article.find('h3'))) in alltext and norm(text(article.find('blockquote'))) in alltext,'PDF citation text missing: '+article.get('id',''))
         doc.set_toc([[1,text(s[0]),anchors[s.get('id')][0]+1] for s in tree.findall('section')])
-        doc.set_metadata({'title':'ProRec — Investigative review report','author':'ProRec'})
+        doc.set_metadata({'title':'ProRec — Preliminary rule-based review','author':'ProRec'})
         return doc.tobytes(garbage=3,deflate=True)
     finally:doc.close()
 
@@ -377,6 +378,48 @@ def source_description(doc,c,category,items):
     if related:notes+=' Issues: '+ '; '.join(dict.fromkeys(label(g['kind']) for g in related))+'.'
     return [esc(doc['path']),title_cell,esc(label(doc['classification'])),summary,esc(notes)+' '+c.many(related),esc(c.origin(doc['path']))]
 
+def explicit_contract_invoice_variances(docs,manifest):
+    """Narrow labeled amount comparison; no payment, amendment, or legal inference."""
+    contract_header=re.compile(r"(?im)^\s*(?:executed\s+)?contract\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\b")
+    invoice_header=re.compile(r"(?im)^\s*invoice\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\b")
+    reference=re.compile(r"(?i)\breferences?\s+(?:executed\s+)?contract\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\b")
+    amount_patterns={
+        "contract":re.compile(r"(?im)^\s*authorized contract amount\s*:\s*\$((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?)(?=$|\s|[;,)]|\.(?!\d))"),
+        "invoice":re.compile(r"(?im)^\s*invoice amount\s*:\s*\$((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?)(?=$|\s|[;,)]|\.(?!\d))")}
+    contracts={};invoices=[]
+    def evidence(doc,u,m):
+        return {"file":doc["path"],"locator":u["locator"],"start":m.start(),"end":m.end(),"quote":m.group()}
+    for doc in docs.values():
+        if manifest[doc["path"]]["category"]!="production":continue
+        first=[u for u in doc["units"] if u["locator"]=="page:1" or re.fullmatch(r"line:[1-8]",u["locator"])]
+        if not first:continue
+        def hits(pattern,units):
+            return [(m,evidence(doc,u,m)) for u in units if u.get("method") not in ("error","metadata","none") for m in pattern.finditer(u["text"])]
+        ch=hits(contract_header,first);ih=hits(invoice_header,first)
+        if bool(ch)==bool(ih):continue
+        kind="contract" if ch else "invoice"
+        heads=ch or ih
+        amounts=hits(amount_patterns[kind],doc["units"])
+        if len(heads)!=1 or len(amounts)!=1:continue
+        identity=heads[0][0][1].upper()
+        amount=Decimal(amounts[0][0][1].replace(",",""))
+        row={"document":doc["path"],"id":identity,"amount":amount,"refs":[heads[0][1],amounts[0][1]]}
+        if kind=="contract":contracts.setdefault(identity,[]).append(row)
+        else:
+            related=hits(reference,doc["units"])
+            if len({m[1].upper() for m,_ in related})!=1:continue
+            row["contract"]=related[0][0][1].upper();row["refs"].append(related[0][1]);invoices.append(row)
+    out=[]
+    for bill in invoices:
+        candidates=contracts.get(bill["contract"],[])
+        if len(candidates)!=1:continue
+        contract=candidates[0];delta=bill["amount"]-contract["amount"]
+        if delta<=0:continue
+        out.append({"text":f"Invoice {bill['id']} states ${bill['amount']:,.2f}, ${delta:,.2f} above the explicitly labeled authorization of ${contract['amount']:,.2f} in contract {contract['id']}. Request applicable amendments or other authority and verify whether any payment occurred. This is not proof of an improper charge or payment.",
+            "evidence":contract["refs"]+bill["refs"]})
+    return out
+
+
 def attorney_overview(d,docs,manifest,c,before,root,rid):
     """Short, source-cited synthesis of the existing screening output, not new fact approval."""
     items=d['request_items'];counts=d['input_counts'];q=d['followup_queue'];m=d['cumulative']
@@ -432,7 +475,10 @@ def attorney_overview(d,docs,manifest,c,before,root,rid):
     for ident,related in missing.items():intro+=cited(c,'No production reference was identified for '+ident+'. This is a search result, not proof the record is missing.',related)
     patterns=[l for b in q['bundles'] for l in b['leads'] if l['layer']=='pattern']
     for l in patterns:intro+=cited(c,label(l['kind'])+': '+plain(l['qualification']),l['primary']+l['extra'])
-    if not selected and not missing and not patterns:intro+=paragraph('These checks found no specific documentation gaps or cross-document discrepancies. This does not establish completeness.')
+    variances=explicit_contract_invoice_variances(docs,manifest)
+    for row in variances:intro+=cited(c,row['text'],row['evidence'])
+    if not selected and not missing and not patterns and not variances:
+        intro+=paragraph('No specific issue was detected by these limited rule-based checks. This is not evidence of completeness; use the AI investigative draft and independent source review for broader analysis.')
     intro+='<h3>Recommended investigative focus</h3>'
     for b in q['bundles']:
         if b['priority']!=1:continue
@@ -694,7 +740,7 @@ def build_report(root,rid,hypothetical=False,before=None):
     parts.append(section('limits','11. Limitations and verification',limitations))
     parts.append(section('citations','Source citation register ('+str(len(c.refs))+')',c.register()))
     nav='<nav><h1>ProRec</h1><small>RECORDS INTELLIGENCE</small>'+''.join('<a href="#'+k+'">'+esc(t)+'</a>' for k,t in NAV)+'</nav>'
-    title='Investigative review report'+(' · '+m['case_id'] if m else '')
+    title='Preliminary rule-based review (no AI analysis)'+(' · '+m['case_id'] if m else '')
     result='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>ProRec | Investigative review report</title><style>'+CSS+'</style></head><body>'+nav+'<main id="top"><h1>'+esc(title)+'</h1><p class="notice">'+esc(SCOPE)+'</p>'+''.join(parts)+'</main></body></html>'
     return result,{'documents':len(docs),'request_items':len(items),'review_bundles':counts['request_bundles'],'citation_count':len(c.refs),'changes_included':bool(before)}
 

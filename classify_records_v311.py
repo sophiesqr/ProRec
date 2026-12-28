@@ -42,6 +42,24 @@ def classify(text):
     hints=title_candidates(text); kinds=sorted({h['kind'] for h in hints})
     return (kinds[0] if len(kinds)==1 else 'unresolved'),hints
 
+TEXT_HEADINGS={
+    "request":r"(?i)^\s*(?:public\s+)?records?\s+request\s+(?:dated|date:)\b",
+    "production_response":r"(?i)^\s*(?:custodian\s+)?response\s+(?:dated|date:)\b",
+    "agreement":r"(?i)^\s*(?:executed\s+)?contract\s+[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b",
+    "invoice_or_bill":r"(?i)^\s*invoice\s+[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b",
+    "payment":r"(?i)^\s*payment voucher\s+[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b"}
+def line_heading_candidates(text):
+    """Conservative opening-line title hints for plain text; not factual classification."""
+    hints=title_candidates(text)
+    if hints:return hints
+    if "\n" in text or not text.strip() or len(text)>250:return []
+    for kind,pat in TEXT_HEADINGS.items():
+        if re.match(pat,text):
+            # Do not turn body references or requests into a document type.
+            if re.search(r"(?i)\b(?:referenced in|requested by|not attached|not provided|not included|not supplied|was not)\b",text):continue
+            return [{"kind":kind,"quote":text,"start":0,"end":len(text)}]
+    return []
+
 def build(db):
     # Reuse existing source integrity and lexical inventory validation. All sources rehashed.
     base=inv.build(db)
@@ -55,14 +73,19 @@ def build(db):
         units=d['units']; hints=[]
         for u in units:
             if inv.sha(texts[d['id'],u['locator']])!=u['text_sha256']: raise ValueError('Source text changed')
-        # PDFs only in this release. Do not classify arbitrary spreadsheet rows as headings.
+        # First-page PDFs and explicitly labeled first text lines only. Do not classify arbitrary spreadsheet rows as headings.
         first=[u for u in units if u['locator']=='page:1' and u['method'] not in ('error','metadata','none') and u['status']!='error']
         if Path(d['path']).suffix.lower()=='.pdf' and len(first)==1:
             u=first[0]; text=texts[d['id'],u['locator']]; kind,hints=classify(text)
             hints=[dict(h,locator=u['locator'],text_sha256=u['text_sha256']) for h in hints]
+        elif Path(d['path']).suffix.lower()=='.txt':
+            for u in units:
+                if not re.fullmatch(r'line:[1-8]',u['locator']) or u['method'] in ('error','metadata','none') or u['status']=='error':continue
+                hints.extend(dict(h,locator=u['locator'],text_sha256=u['text_sha256']) for h in line_heading_candidates(texts[d['id'],u['locator']]))
+            kinds={h['kind'] for h in hints};kind=next(iter(kinds)) if len(kinds)==1 else 'unresolved'
         else: kind='unresolved'
         results.append({'document_id':d['id'],'path':d['path'],'sha256':d['sha256'],'previous_hint':d['classification_hint'],'classification_hint':kind,'heading_evidence':hints,'review_required':True,'status':'candidate_only','ingestion_status':d['status']})
-    return {'version':VERSION,'synthetic_operator_attestation':True,'scope':'PDF first-page title candidates only. No approval of type, record identity, payment status, settlement, compliance or completeness. Known development vocabulary; not blind accuracy.','summary':{'documents':len(results),'previous_unresolved':sum(d['previous_hint']=='unresolved' for d in results),'unresolved':sum(d['classification_hint']=='unresolved' for d in results),'classification_hints':dict(collections.Counter(d['classification_hint'] for d in results)),'newly_resolved_heading_candidates':sum(d['previous_hint']=='unresolved' and d['classification_hint']!='unresolved' for d in results),'source_heading_references':sum(len(d['heading_evidence']) for d in results),'model_calls':0,'approved_classifications':0,'approved_reconciliations':0},'documents':results}
+    return {'version':VERSION,'synthetic_operator_attestation':True,'scope':'PDF first-page and plain-text opening-line title candidates only. No approval of type, record identity, payment status, settlement, compliance or completeness. Known development vocabulary; not blind accuracy.','summary':{'documents':len(results),'previous_unresolved':sum(d['previous_hint']=='unresolved' for d in results),'unresolved':sum(d['classification_hint']=='unresolved' for d in results),'classification_hints':dict(collections.Counter(d['classification_hint'] for d in results)),'newly_resolved_heading_candidates':sum(d['previous_hint']=='unresolved' and d['classification_hint']!='unresolved' for d in results),'source_heading_references':sum(len(d['heading_evidence']) for d in results),'model_calls':0,'approved_classifications':0,'approved_reconciliations':0},'documents':results}
 
 class Tests(unittest.TestCase):
     def test_variants(self):
