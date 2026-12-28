@@ -1,0 +1,40 @@
+"""Offline evidence batching: exhaustive coverage, ranked order, no API calls."""
+import re, sqlite3, json
+from pathlib import Path
+from dify_backend import Evidence, packet, MAX_BYTES
+
+def load_units(db_path):
+    with sqlite3.connect(Path(db_path).resolve().as_uri()+"?mode=ro",uri=True) as db:
+        docs=db.execute("SELECT id,path,status FROM documents WHERE present=1 ORDER BY path").fetchall()
+        rows=db.execute("""SELECT d.id,d.path,u.locator,u.text FROM units u JOIN documents d ON d.id=u.doc_id
+            WHERE d.present=1 AND d.status IN ('complete','review','partial')
+            AND u.status!='error' AND u.method!='metadata' AND length(trim(u.text))>0
+            ORDER BY d.path,u.id""").fetchall()
+    return docs,rows
+
+def terms(text):
+    return set(re.findall(r"[\w-]+",text.casefold()))-{"the","and","for","with","from","that","this","records","provide","request"}
+
+def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES):
+    if not 1000<=budget<=MAX_BYTES: raise ValueError("Invalid byte budget")
+    req_ids,prod_ids=set(request_ids),set(production_ids)
+    if not req_ids or not prod_ids or req_ids & prod_ids: raise ValueError("Explicit disjoint request and production IDs required")
+    docs,rows=load_units(db_path)
+    known={d[0] for d in docs}
+    if not (req_ids|prod_ids)<=known: raise ValueError("Unknown source ID")
+    requests=[Evidence(i,loc,t) for i,p,loc,t in rows if i in req_ids]
+    if {e.source_id for e in requests}!=req_ids: raise ValueError("Request extraction incomplete")
+    if len(packet(requests))>budget: raise ValueError("Request packet too large; split request scope explicitly")
+    query=terms(" ".join(e.text for e in requests))
+    production=[Evidence(i,loc,t) for i,p,loc,t in rows if i in prod_ids]
+    production.sort(key=lambda e:(-len(query & terms(e.text)),e.source_id,e.locator))
+    batches=[]; current=[]
+    for e in production:
+        if len(packet([e]))>budget: raise ValueError("Single evidence unit exceeds budget; split with source offsets")
+        try: fits=len(packet(current+[e]))<=budget
+        except ValueError: fits=False
+        if current and not fits: batches.append(current);current=[]
+        current.append(e)
+    if current:batches.append(current)
+    covered={e.source_id for e in production}
+    return {"requests":requests,"batches":batches,"manifest":{"documents":[{"id":i,"path":p,"status":s,"role":"request" if i in req_ids else "production" if i in prod_ids else "unassigned"} for i,p,s in docs],"production_units":len(production),"planned_units":sum(map(len,batches)),"production_ids_without_text":sorted(prod_ids-covered),"batch_count":len(batches),"unassigned_ids":sorted(known-req_ids-prod_ids),"warning":"Ranking is lexical, not semantic. All eligible production units are retained. Absence in one batch is not absence in the investigation. No workflow calls executed."}}
