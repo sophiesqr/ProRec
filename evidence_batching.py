@@ -38,4 +38,14 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES):
         current.append(e)
     if current:batches.append(current)
     covered={e.source_id for e in production}
-    return {"requests":requests,"batches":batches,"manifest":{"documents":[{"id":i,"path":p,"status":s,"role":"request" if i in req_ids else "production" if i in prod_ids else "unassigned"} for i,p,s in docs],"production_units":len(production),"planned_units":sum(map(len,batches)),"production_ids_without_text":sorted(prod_ids-covered),"batch_count":len(batches),"unassigned_ids":sorted(known-req_ids-prod_ids),"warning":"Ranking is lexical, not semantic. All eligible production units are retained. Absence in one batch is not absence in the investigation. No workflow calls executed."}}
+    # Document-level status alone is insufficient: explicitly inventory excluded and nonfinal units.
+    with sqlite3.connect(Path(db_path).resolve().as_uri()+"?mode=ro",uri=True) as db:
+        issues=db.execute("""SELECT d.id,u.locator,u.method,u.status,
+            CASE WHEN length(trim(coalesce(u.text,'')))=0 THEN 1 ELSE 0 END
+            FROM units u JOIN documents d ON d.id=u.doc_id
+            WHERE d.present=1 AND (u.status NOT IN ('ok','complete') OR u.method='metadata'
+                OR length(trim(coalesce(u.text,'')))=0 OR d.status NOT IN ('complete','review','partial'))
+            ORDER BY d.path,u.id""").fetchall()
+    extraction_issues=[{"id":i,"locator":loc,"method":method,"status":status,"empty_text":bool(empty)}
+                        for i,loc,method,status,empty in issues if i in req_ids or i in prod_ids]
+    return {"requests":requests,"batches":batches,"manifest":{"documents":[{"id":i,"path":p,"status":s,"role":"request" if i in req_ids else "production" if i in prod_ids else "unassigned"} for i,p,s in docs],"extraction_issues":extraction_issues,"production_units":len(production),"planned_units":sum(map(len,batches)),"production_ids_without_text":sorted(prod_ids-covered),"batch_count":len(batches),"unassigned_ids":sorted(known-req_ids-prod_ids),"warning":"Ranking is lexical, not semantic. All eligible production units are retained. Absence in one batch is not absence in the investigation. No workflow calls executed."}}
