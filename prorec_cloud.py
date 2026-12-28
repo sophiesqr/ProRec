@@ -118,8 +118,11 @@ class Gateway(BaseHTTPRequestHandler):
         if not HOST or self.headers.get("Host") != HOST:
             return self.reject(403, "Invalid host.")
 
-        if self.headers.get("Sec-Fetch-Site") == "cross-site":
-            return self.reject(403, "Cross-site requests prohibited.")
+if self.headers.get("Sec-Fetch-Site") == "cross-site":
+    if method != "GET" or path != "/":
+        return self.reject(403, "Cross-site requests prohibited.")
+    self.headers.replace_header("Sec-Fetch-Site", "none")
+    
 
         if self.headers.get("Origin", ORIGIN) != ORIGIN:
             return self.reject(403, "Invalid origin.")
