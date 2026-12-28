@@ -37,6 +37,12 @@ def expand_locator(raw):
         result.extend(f"{kind}:{i}"+(m[3] or "") for i in range(start,last+1))
     return result
 
+def adjacent_quote(report,index):
+    """Only recognize an explicitly marked quotation immediately before a citation."""
+    import re
+    match=re.search(r'(?:“([^”\n]{3,500})”|"([^"\n]{3,500})")\s*[.,;:]?\s*\(?\s*$',report[max(0,index-520):index])
+    return (match[1] or match[2]) if match else ""
+
 def reference_candidates(report,source_names=None):
     """Recognize canonical, natural, and inline-code line/page citations."""
     import re
@@ -57,7 +63,7 @@ def reference_candidates(report,source_names=None):
     for m in re.finditer(r"\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]",report):
         seen.append((m.start(),m.end()))
         source,locator=(v.strip().strip("`") for v in m.groups())
-        yield {"source_id":resolve(source),"locator":locator,"locators":expand_locator(locator),"syntax":"canonical"}
+        yield {"source_id":resolve(source),"locator":locator,"locators":expand_locator(locator),"syntax":"canonical","adjacent_quote":adjacent_quote(report,m.start())}
     def entry(source,m):
         kind=m["kind"].casefold().rstrip("s");first=int(m["start"]);last=int(m["end"]) if m["end"] else first
         locs=[f"{kind}:{n}" for n in range(first,last+1)] if 0<first<=last and last-first<200 else []
@@ -68,7 +74,7 @@ def reference_candidates(report,source_names=None):
     for m in natural.finditer(report):
         if any(a<=m.start()<b for a,b in seen):continue
         seen.append((m.start(),m.end()))
-        yield entry(m["source"],m)
+        yield dict(entry(m["source"],m),adjacent_quote=adjacent_quote(report,m.start()))
         # Additional locators separated by semicolons/commas inherit only the
         # immediately stated source, not a source across unrelated sentences.
         cursor=m.end()

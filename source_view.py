@@ -75,7 +75,7 @@ def mark_ocr_image(pix,quote):
     out=io.BytesIO();Image.alpha_composite(image.convert("RGBA"),overlay).convert("RGB").save(out,format="PNG")
     return out.getvalue(),len(boxes)
 
-def inspect_source(db_path,records_dir,source_id,locator,quote=""):
+def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=True):
     if not isinstance(source_id,str) or not 1<=len(source_id)<=100:raise ValueError("Invalid source identifier")
     if not isinstance(locator,str) or not 1<=len(locator)<=180:raise ValueError("Invalid source locator")
     if not isinstance(quote,str) or len(quote)>MAX_QUOTE:raise ValueError("Highlight search text is too long")
@@ -121,7 +121,7 @@ def inspect_source(db_path,records_dir,source_id,locator,quote=""):
                 scale=min(2,1800/max(page.rect.width,page.rect.height),(2200000/max(1,page.rect.width*page.rect.height))**.5)
                 pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),colorspace=fitz.csRGB,alpha=False,annots=True)
                 png=pix.tobytes("png");ocr_count=0
-                if quote and not quad_count and result["quote_matches_extracted_text"] and any("ocr" in row[1] for row in rows):
+                if allow_ocr and quote and not quad_count and result["quote_matches_extracted_text"] and any("ocr" in row[1] for row in rows):
                     marked,ocr_count=mark_ocr_image(pix,quote)
                     if marked is not None:png=marked
                 result.update(kind="pdf_page",page=page_num,page_count=len(original),

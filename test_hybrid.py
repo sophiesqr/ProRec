@@ -389,6 +389,30 @@ class HybridTest(unittest.TestCase):
         self.assertIn("Source summary 0499",list(book["Substantive summaries"].values)[-1][-1])
         self.assertEqual(ledger["global_report_candidate"],draft)
         self.assertTrue(all(c.data_type=="s" for c in next(book["Original draft text"].iter_rows(min_row=2,max_row=2))))
+    def test_offline_html_report_captures_cited_page_and_verified_quote_with_no_network(self):
+        import fitz,ingest
+        from portable_report import create_html
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);records=root/"records";records.mkdir()
+            with fitz.open() as doc:
+                doc.new_page().insert_text((60,72),"Fictional contract maximum compensation: $18,000.")
+                doc.save(records/"contract.pdf")
+            (records/"request.txt").write_text("Fictional request for contract.\nLiteral </script> is text only.")
+            with ingest.connect(root/"index.sqlite") as db:
+                ingest.ingest(db,records,False,"eng")
+                docs=[dict(id=i,path=f,role="request" if f=="request.txt" else "production",status="complete") for i,f in db.execute("SELECT id,path FROM documents")]
+            ids={d["path"]:d["id"] for d in docs}
+            ledger={"global_report_candidate":f'## Executive Summary\n“Fictional contract maximum compensation: $18,000.” ([Source: {ids["contract.pdf"]} | Locator: page:1])\n[Source: {ids["request.txt"]} | Locator: line:2]',
+                    "manifest":{"documents":docs},"global_status":"Illustrative"}
+            content=create_html(ledger,root/"index.sqlite",records).decode()
+            self.assertIn("Captured 2 of 2 cited source units",content)
+            self.assertIn('"highlight_method":"native"',content)
+            self.assertIn(r"Literal \u003c/script> is text only.",content)
+            self.assertNotIn("Literal </script> is text only.",content)
+            self.assertIn("does not connect to ProRec or an AI service",content)
+            self.assertNotIn("X-LexAudit-Token",content)
+            bounded=create_html(ledger,root/"index.sqlite",records,max_units=1).decode()
+            self.assertIn("Captured 1 of 2 cited source units",bounded)
     def test_canonical_locator_range_and_split_page_are_verified(self):
         from source_verification import verify_report_references
         from dify_backend import Evidence

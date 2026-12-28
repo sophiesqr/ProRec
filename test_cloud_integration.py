@@ -90,6 +90,10 @@ class CloudIntegration(unittest.TestCase):
                 status,h,body=call("/demo/export/xlsx")
                 self.assertEqual(status,200);self.assertTrue(body.startswith(b"PK"))
                 self.assertEqual(len(cloud.sessions),before)
+                status,h,body=call("/demo/export/html")
+                self.assertEqual(status,200)
+                self.assertIn(b"Captured 38 of 38 cited source units",body)
+                self.assertEqual(len(cloud.sessions),before)
                 status,headers,body=call("/")
                 self.assertEqual(status,200)
                 cookie=headers["Set-Cookie"].split(";")[0]
@@ -180,6 +184,10 @@ class CloudIntegration(unittest.TestCase):
                 viewed=json.loads(post("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:1","quote":"SYNTHETIC ONLY"}))
                 self.assertIn("SYNTHETIC ONLY",viewed["text"]);self.assertTrue(viewed["quote_matches_extracted_text"])
                 self.assertEqual(call("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:1"},cookie=cookie)[0],403)
+                exported_html=post("/ai/export",{"job_id":jid,"format":"html"})
+                self.assertTrue(exported_html.startswith(b"<!doctype html>"))
+                self.assertIn(b"does not connect to ProRec or an AI service",exported_html)
+                self.assertNotIn(token.encode(),exported_html)
                 post("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:999"},400)
                 self.assertIn("SYNTHETIC ONLY",ledger["global_report_candidate"])
                 if partial:

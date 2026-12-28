@@ -209,6 +209,29 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(counts,{"new":1,"upload":2,"start":2,"discard":0,"categories":1})
             browser.close()
 
+    def test_portable_verification_html_source_click_works_offline(self):
+        import tempfile,ingest
+        from pathlib import Path
+        from portable_report import create_html
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);r=root/"records";r.mkdir();(r/"fictional.txt").write_text("Fictional amount is $18,000.")
+            with ingest.connect(root/"index.sqlite") as db:
+                ingest.ingest(db,r,False,"eng")
+                sid=db.execute("SELECT id FROM documents").fetchone()[0]
+            html=create_html({"global_report_candidate":f"## Executive Summary\n[Source: {sid} | Locator: line:1]","manifest":{"documents":[{"id":sid,"path":"fictional.txt","status":"complete","role":"production"}]}},root/"index.sqlite",r).decode()
+            with sync_playwright() as p:
+                browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+                page=browser.new_page();calls=[];errors=[]
+                page.on("request",lambda req:calls.append(req.url));page.on("pageerror",lambda e:errors.append(str(e)))
+                page.set_content(html)
+                page.get_by_role("button",name="fictional.txt · line:1").click()
+                expect(page.locator("#prorec-source-dialog pre")).to_have_text("Fictional amount is $18,000.")
+                page.get_by_label("Exact text to highlight").fill("$18,000")
+                page.get_by_role("button",name="Highlight exact text").click()
+                expect(page.locator("#prorec-source-dialog mark")).to_have_text("$18,000")
+                self.assertEqual(calls,[]);self.assertEqual(errors,[])
+                browser.close()
+
     def test_public_static_demo(self):
         from guided_ui import static_demo_html
         with sync_playwright() as p:
@@ -218,6 +241,7 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#demo-report")).to_contain_text("$19,800")
             expect(page.locator("#demo-gaps")).to_contain_text("Incomplete requested records")
             expect(page.locator("#demo-sources details")).to_have_count(8)
+            expect(page.get_by_role("link",name="Save clickable report")).to_have_attribute("href","demo/ProRec_Illustrative_Verification.html")
             expect(page.locator("#demo-details .relationship").first).to_be_visible()
             page.get_by_role("button",name="02_maintenance_contract.txt · line:3",exact=True).first.click()
             expect(page.locator("#prorec-source-dialog")).to_be_visible()

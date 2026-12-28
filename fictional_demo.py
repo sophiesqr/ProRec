@@ -142,5 +142,19 @@ def demo_ledger():
 @lru_cache(maxsize=4)
 def demo_export(kind):
     from ai_report_export import export
+    if kind=="html":
+        from portable_report import create_html
+        import sqlite3
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);records=root/"records";records.mkdir();dbpath=root/"demo.sqlite"
+            with sqlite3.connect(dbpath) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                for sid,(name,lines) in RECORDS.items():
+                    (records/name).write_text("\n".join(lines),encoding="utf-8")
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1)",(sid,name,"complete"))
+                    for n,line in enumerate(lines,1):db.execute("INSERT INTO units(doc_id,locator,text,status,method) VALUES(?,?,?,?,?)",(sid,f"line:{n}",line,"ok","native"))
+            return create_html(demo_ledger(),dbpath,records)
     if kind not in ("docx","pdf","md","xlsx"):raise ValueError("Unsupported fictional export")
     return export(demo_ledger(),kind)
