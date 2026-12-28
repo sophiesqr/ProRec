@@ -42,4 +42,22 @@ class HybridTest(unittest.TestCase):
                 {"claim":"Invented page","citations":[{"source_id":"SYN-C","locator":"page 2","quote":"amount 1200"}]},
                 {"claim":"Uncited assertion","citations":[]}]
         self.assertEqual([x["status"] for x in verify_claims(claims,evidence)],["EXCERPTS VERIFIED","REVIEW REQUIRED","REVIEW REQUIRED","REVIEW REQUIRED"])
+    def test_hierarchical_and_retrieval(self):
+        from dify_backend import Evidence
+        from hierarchical_planning import plan_groups
+        from targeted_evidence import retrieve
+        from source_verification import verify_report_references
+        batches=[[Evidence("SYN-C","page 1","contract "*85)],[Evidence("SYN-I","page 1","invoice "*85)]]
+        results=[{"batch_id":fingerprint(b),"status":"succeeded","report":"Synthetic finding"} for b in batches]
+        groups=plan_groups(batches,results,budget=1000)
+        self.assertEqual(groups["group_count"],2)
+        self.assertEqual([e for g in groups["groups"] for e in g["evidence"]],batches[0]+batches[1])
+        with self.assertRaises(ValueError): plan_groups(batches,results[:1])
+        found=retrieve("invoice",batches[0]+batches[1],budget=1000)
+        self.assertEqual(found["evidence"],batches[1])
+        self.assertEqual(found["manifest"]["omitted_units"],1)
+        self.assertFalse(found["manifest"]["exhaustive"])
+        review=verify_report_references("[Source: SYN-C | Locator: page 1] [Source: SYN-I | Locator: page 9]",batches[0]+batches[1])
+        self.assertEqual(review["unresolved"],1)
+        self.assertEqual(review["status"],"REVIEW REQUIRED")
 if __name__=="__main__": unittest.main()
