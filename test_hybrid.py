@@ -346,6 +346,32 @@ class HybridTest(unittest.TestCase):
         self.assertIn("Sources: SYN-P, page:1",checklist_text(result))
         self.assertTrue(production_gaps("Unstructured findings")["unparsed"])
         self.assertEqual(checklist_text(production_gaps("Unstructured findings")),[])
+    def test_illustrative_report_has_all_visuals_and_text_in_both_formats(self):
+        import io,unicodedata,fitz
+        from docx import Document
+        from demo.report_preview import main
+        with tempfile.TemporaryDirectory() as folder:
+            main(folder)
+            root=Path(folder)
+            word=Document(root/"ProRec_Illustrative_Investigation.docx")
+            self.assertEqual(len(word.inline_shapes),4)
+            self.assertTrue(any("Production gaps and follow-up checklist" in p.text for p in word.paragraphs))
+            self.assertGreaterEqual(len(word.tables),8)
+            with fitz.open(root/"ProRec_Illustrative_Investigation.pdf") as pdf:
+                text=" ".join(unicodedata.normalize("NFKC"," ".join(page.get_text() for page in pdf)).split())
+                self.assertEqual(sum(len(p.get_images()) for p in pdf),4)
+                for phrase in ("Additional evidence discovery leads","Other records mentioning the identifier","Incomplete fields and additional record references","People and roles to verify","Recommended Follow-Up","Visual summary","Illustrative example"):
+                    self.assertIn(phrase,text)
+            ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
+            self.assertEqual(ledger["citation_review"]["unresolved"],0)
+            self.assertTrue(ledger["illustrative_preview"])
+    def test_relationships_are_cross_document_candidates_not_causal_findings(self):
+        from dify_backend import Evidence
+        from evidence_relationships import relationships
+        r=relationships([Evidence("SYN-R","line:1","request AB-240")],[Evidence("SYN-A","line:2","AB-240 and self-only-7"),Evidence("SYN-A","line:3","self-only-7"),Evidence("SYN-B","line:7","AB-240")])
+        self.assertEqual([g["identifier"] for g in r["groups"]],["ab-240"])
+        self.assertEqual([x["source_id"] for x in r["groups"][0]["records"]],["SYN-A","SYN-B"])
+        self.assertIn("not proof",r["scope"])
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

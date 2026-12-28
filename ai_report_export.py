@@ -14,9 +14,9 @@ def calibrated_draft(draft):
     return value
 
 def report_text(ledger):
-    lines=["PROREC | AI INVESTIGATIVE DRAFT",
-           "Independent source and legal verification required.",
-           str(ledger.get("global_status","NOT ASSESSED")),
+    lines=["PROREC | PUBLIC RECORDS INVESTIGATION",
+           "AI-assisted draft • Independent source and legal verification required.",
+           "Illustrative example — fictional records and curated analysis. No model call." if ledger.get("illustrative_preview") else str(ledger.get("global_status","NOT ASSESSED")),
            "Scope: supplied records only. Not a finding of statutory compliance or violation.",
            "Download the JSON evidence ledger for batch findings, complete diagnostics and supporting data.",""]
     draft=ledger.get("global_report_candidate")
@@ -42,10 +42,20 @@ def report_text(ledger):
         display=qualify_statuses(display,[f for f in consistency])
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
     from production_gaps import production_gaps,checklist_text
+    checklist=[]
     if ledger.get("global_report_candidate") or limited.get("report"):
         gap_review=ledger.get("production_gap_review") or production_gaps(draft,limited=not bool(ledger.get("global_report_candidate")) or ledger.get("strict_extraction_coverage_gate") is False)
-        lines.extend(checklist_text(gap_review))
-    lines.extend([display,""])
+        checklist=checklist_text(gap_review)
+    # Keep the actual case narrative in front, with the actionable checklist immediately after.
+    summary=re.search(r"(?im)^#{1,2}\s+(?:\d+[.)]\s*)?(?:executive summary|overview|summary)\b[^\n]*$",display)
+    if checklist and summary:
+        next_section=re.search(r"(?m)^#{1,2}\s+[^\n]+$",display[summary.end():])
+        split=summary.end()+next_section.start() if next_section else len(display)
+        lines.extend([display[:split].rstrip(),"",*checklist,display[split:].lstrip(),""])
+    else:
+        lines.extend([*checklist,display,""])
+    from evidence_relationships import diagram_text
+    lines.extend(diagram_text(ledger.get("evidence_relationships") or {}))
     if consistency:
         lines.append("## Request-status consistency review")
         for finding in consistency:lines.append(f"Request {finding['request_item']}: {finding['reason']}")
@@ -175,17 +185,20 @@ def compact_review_appendices(text):
         out.append(line);i+=1
     return "\n".join(out)
 
-def export_docx(text,source_names=None):
+def export_docx(text,source_names=None,visuals=None):
     from ai_report_render import render_docx
-    return render_docx(compact_review_appendices(text),source_names)
+    return render_docx(compact_review_appendices(text),source_names,visuals)
 
-def export_pdf(text,source_names=None):
+def export_pdf(text,source_names=None,visuals=None):
     from ai_report_render import render_pdf
-    return render_pdf(compact_review_appendices(text),source_names)
+    return render_pdf(compact_review_appendices(text),source_names,visuals)
 
 def export(ledger,kind):
     text=report_text(ledger)
-    if kind=="docx":return export_docx(text,{d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])})
-    if kind=="pdf":return export_pdf(text,{d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])})
+    if kind in ("docx","pdf"):
+        names={d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])}
+        from report_visuals import visuals_for
+        figures=visuals_for(ledger,names)
+        return (export_docx if kind=="docx" else export_pdf)(text,names,figures)
     if kind=="md":return text.encode("utf-8")
     raise ValueError("Unsupported report export format")

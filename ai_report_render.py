@@ -115,12 +115,19 @@ def display_column(value,aliases):
             "Established deficiencies":"Documented gaps","Residual uncertainties or human review requirements":"Questions for review",
             "Supporting evidence":"Source citations","Relevant contents and scope":"Source summary"}.get(value,value)
 
+def status_palette(value):
+    v=value.casefold()
+    if any(x in v for x in ("not identified","not produced","reference only","related records only")):return "FBE8E5","91352B"
+    if any(x in v for x in ("partial","incomplete")):return "FFF1D6","805418"
+    if "record identified" in v:return "E1EFEA","205D62"
+    return "EEF0F3",MUTED
+
 def table(d,rows,aliases,landscape):
     n=len(rows[0])
     t=d.add_table(rows=0,cols=n);t.style="Table Grid";t.autofit=False;t.alignment=WD_TABLE_ALIGNMENT.CENTER
     # Explicit widths keep the seven-column reconciliation matrix legible.
     first=rows[0][0].casefold()
-    weights=([.065,.18,.125,.12,.16,.185,.165] if n==7 else [.23,.25,.52] if n==3 else
+    weights=([.065,.18,.125,.12,.16,.185,.165] if n==7 else [.34,.22,.44] if n==3 and first=="linked record" else [.23,.25,.52] if n==3 else
              [.15,.25,.38,.22] if n==4 and first=="date" else
              [.20,.35,.18,.27] if n==4 and first in ("potential issue","name candidate") else
              [.38,.30,.16,.16] if n==4 else [1/n]*n)
@@ -136,16 +143,22 @@ def table(d,rows,aliases,landscape):
             c=row.cells[j];c.width=Inches(available*weights[j]);c.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.TOP
             if idx==0:shade(c,NAVY)
             elif first=="date" and j==0:shade(c,"E2EEF2")
+            elif first=="linked record":shade(c,"E2EEF2" if j==1 else "F2F6F8")
+            elif "status" in rows[0][j].casefold() and "request" in first:shade(c,status_palette(value)[0])
             elif idx%2==0:shade(c,"F2F6F8")
             p=c.paragraphs[0];p.paragraph_format.space_after=Pt(3);p.paragraph_format.space_before=Pt(3);p.paragraph_format.line_spacing=1.0
             if idx==0:
                 value=display_column(value,aliases)
-            inline(p,value,aliases,bold=idx==0 or (first=="date" and j==0),color="FFFFFF" if idx==0 else TEAL if first=="date" and j==0 else INK)
+            status_cell=idx>0 and "status" in rows[0][j].casefold() and "request" in first
+            emphasis=idx==0 or (first=="date" and j==0) or (first=="linked record" and j==1) or status_cell
+            if first=="linked record" and j==1:p.alignment=WD_ALIGN_PARAGRAPH.CENTER
+            color="FFFFFF" if idx==0 else status_palette(value)[1] if status_cell else TEAL if emphasis else INK
+            inline(p,value,aliases,bold=emphasis,color=color)
             for r in p.runs:r.font.name="Aptos";r.font.size=Pt(9 if n>=6 else 10)
     return t
 
-def render_docx(text,source_names=None):
-    source_names=source_names or {};d=Document();configure(d)
+def render_docx(text,source_names=None,visuals=None):
+    source_names=source_names or {};visuals=visuals or {};d=Document();configure(d)
     d.core_properties.title="ProRec | AI investigative draft";d.core_properties.author="ProRec"
     parsed=list(blocks(text));landscape=False;appendix=False;i=0
     while i<len(parsed):
@@ -173,13 +186,17 @@ def render_docx(text,source_names=None):
                 if i<=4:
                     p.paragraph_format.space_after=Pt(3)
                     for r in p.runs:r.font.size=Pt(9);r.font.color.rgb=RGBColor.from_string(MUTED)
+        if kind in ("heading","subheading") and value in visuals:
+            p=d.add_paragraph();p.alignment=WD_ALIGN_PARAGRAPH.CENTER
+            p.add_run().add_picture(io.BytesIO(visuals[value]),width=Inches(6.7))
+            p.paragraph_format.keep_with_next=False
         i+=1
     out=io.BytesIO();d.save(out);return out.getvalue()
 
-def render_pdf(text,source_names=None):
+def render_pdf(text,source_names=None,visuals=None):
     """Render controlled, escaped document blocks into a paginated PDF."""
     import html,fitz
-    source_names=source_names or {}
+    source_names=source_names or {};visuals=visuals or {}
     def markup(value,names):
         value=source_aliases(value,names)
         parts=[]
@@ -208,6 +225,7 @@ def render_pdf(text,source_names=None):
             tag="h1" if i==0 else "h2" if kind=="heading" else "h3" if kind=="subheading" else "p"
             prefix="• " if kind=="bullet" else ""
             parts.append(f"<{tag}>"+markup(prefix+value,aliases)+f"</{tag}>")
+
     if parts:sections.append((landscape,"".join(parts)))
     css="""body {font-family:serif;font-size:11pt;color:#263341;margin:0;font-variant-ligatures:none;font-feature-settings:"liga" 0;}
     h1{font-family:sans-serif;font-size:21pt;color:#20334c;margin-bottom:7pt}
@@ -233,6 +251,12 @@ def render_pdf(text,source_names=None):
                 story.draw(device);writer.end_page();pages+=1
     finally:writer.close()
     with fitz.open(stream=output.getvalue(),filetype="pdf") as doc:
+        # Story pagination with tall inline images can silently skip adjacent text.
+        # Render images as independent appendix pages, preserving the full report body.
+        for title,data in visuals.items():
+            page=doc.new_page(width=612,height=792)
+            page.insert_text((45,66),"Visual summary | "+title,fontname="helv",fontsize=15,color=(.125,.2,.3))
+            page.insert_image(fitz.Rect(45,88,567,744),stream=data,keep_proportion=True)
         for i,page in enumerate(doc,1):
             page.insert_text((45,28),"PROREC  /  PUBLIC RECORDS INTELLIGENCE",fontname="helv",fontsize=8,color=(.35,.42,.50))
             page.insert_text((45,page.rect.height-24),f"Investigative draft | Page {i}",fontname="helv",fontsize=8,color=(.35,.42,.50))

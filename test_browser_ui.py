@@ -214,7 +214,7 @@ class BrowserUI(unittest.TestCase):
                     "global_status":"SINGLE BATCH DRAFT","manifest":{"documents":[{"id":"SYN-P","path":"production.txt"}]},
                     "report_coverage":{"not_considered_files":0,"partial_or_flagged_files":0},
                     "production_gap_review":{"scope":"Fictional verification required","groups":[{"level":"missing","title":"Requested records not identified","items":[{"item":"3","requested":"Voucher","gap":"No voucher identified","question":"Verify original","citations":"SYN-P, line:1"}]}]},
-                    "event_timelines":{"scope":"Fictional chronology","underlying_events":[{"date":"2026-01-01","event":"Contract","context":"Source context","source_id":"SYN-P","locator":"line:1"}]}})
+                    "event_timelines":{"scope":"Fictional chronology","underlying_events":[{"date":"2026-01-01","event":"Contract","context":"Source context","source_id":"SYN-P","locator":"line:1"}]},"evidence_relationships":{"scope":"Candidate links only","groups":[{"identifier":"cn-100","records":[{"source_id":"SYN-P","locators":["line:1"]},{"source_id":"SYN-X","locators":["line:3"]}]}]}})
                 else:route.abort()
             page.route("https://test.invalid/**",reply)
             page.goto("https://test.invalid/guided")
@@ -246,6 +246,9 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#gaps")).to_contain_text("production.txt, line:1")
             page.get_by_text("Underlying events (1)",exact=True).click()
             expect(page.locator(".chronology")).to_contain_text("2026-01-01")
+            page.get_by_text("Evidence relationship map (1 shared identifiers)",exact=True).click()
+            expect(page.locator(".relationship")).to_contain_text("CN-100")
+            expect(page.locator(".relationship")).to_contain_text("production.txt")
             expect(page.locator("#report table")).to_have_count(1)
             expect(page.locator("#word")).to_be_enabled()
             self.assertEqual(len(executions),1)
