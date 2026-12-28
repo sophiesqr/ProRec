@@ -275,6 +275,25 @@ class Gateway(BaseHTTPRequestHandler):
 
         class CloudHandler(Parent):
 
+            def dispatch(inner, method):
+                if path not in ("/ai/inventory", "/ai/preflight"):
+                    return super().dispatch(method)
+                import json
+                from browser_preflight import inventory, preflight
+                if method != "POST" or not secrets.compare_digest(inner.headers.get("X-LexAudit-Token",""), workspace.token):
+                    return inner.js(403, {"error":"Session authorization required"})
+                if not 0 < length <= 65536:
+                    return inner.js(400, {"error":"Invalid request size"})
+                try:
+                    payload=json.loads(inner.rfile.read(length))
+                    job=workspace.get(payload["job_id"])
+                    if job["state"]!="complete" or not job["db"].is_file():
+                        raise ValueError("Completed extracted investigation required")
+                    result=inventory(job["db"]) if path=="/ai/inventory" else preflight(job["db"],payload["request_ids"],payload["production_ids"])
+                    return inner.js(200,result)
+                except (ValueError,TypeError,KeyError,OSError,sqlite3.Error):
+                    return inner.js(400,{"error":"Unable to prepare investigation; verify document roles and extraction status"})
+
             def send_response(inner, code, message=None):
                 super().send_response(code, message)
 
