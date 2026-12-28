@@ -4,6 +4,7 @@ from hybrid_investigation import investigate
 from pathlib import Path
 
 def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None):
+    guard.check(secret,approved_calls,consent)
     preview=preflight(db_path,request_ids,production_ids)
     calls=preview["maximum_planned_workflow_calls"]
     grouped=not preview["full_evidence_synthesis_fits"]
