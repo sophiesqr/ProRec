@@ -33,4 +33,13 @@ class HybridTest(unittest.TestCase):
                 self.assertTrue(full["strict_extraction_coverage_gate"])
                 self.assertIsNone(full["global_findings"])
                 self.assertEqual(full["global_status"],"NOT ASSESSED")
+    def test_source_verification(self):
+        from dify_backend import Evidence
+        from source_verification import verify_claims
+        evidence=[Evidence("SYN-C","page 1","Synthetic contract amount 1200.")]
+        claims=[{"claim":"Contract amount 1200","citations":[{"source_id":"SYN-C","locator":"page 1","quote":"amount 1200"}]},
+                {"claim":"Invented amount","citations":[{"source_id":"SYN-C","locator":"page 1","quote":"amount 9000"}]},
+                {"claim":"Invented page","citations":[{"source_id":"SYN-C","locator":"page 2","quote":"amount 1200"}]},
+                {"claim":"Uncited assertion","citations":[]}]
+        self.assertEqual([x["status"] for x in verify_claims(claims,evidence)],["EXCERPTS VERIFIED","REVIEW REQUIRED","REVIEW REQUIRED","REVIEW REQUIRED"])
 if __name__=="__main__": unittest.main()
