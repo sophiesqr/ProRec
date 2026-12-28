@@ -12,6 +12,50 @@ class CloudIntegration(unittest.TestCase):
     def test_partial_scan_http_workflow(self):
         self._workflow(True)
 
+    def test_supplemental_revision_carries_forward_and_reuses_extraction(self):
+        import tempfile,sqlite3,hashlib
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            w=cloud.CloudWorkspace(Path(folder))
+            def finish(jid):
+                w.start(jid)
+                for _ in range(200):
+                    state=w.status(jid)["state"]
+                    if state in ("complete","failed"):break
+                    time.sleep(.05)
+                self.assertEqual(w.status(jid)["state"],"complete",w.status(jid).get("message"))
+            old=w.new("mixed",True)
+            originals={"request.txt":b"Fictional request for CN-100.","contract.txt":b"Fictional contract CN-100 approved."}
+            for name,b in originals.items():w.upload(old,name,len(b),io.BytesIO(b))
+            roles={"request.txt":"request","contract.txt":"production"}
+            w.categorize(old,roles);finish(old)
+            original=w.get(old);report=w.report(old);old_bytes=w.stored_source_bytes()
+            with sqlite3.connect(original["db"]) as db:
+                prior_ids=dict(db.execute("SELECT path,id FROM documents"))
+            original["ai_status"]={"state":"running"}
+            with self.assertRaisesRegex(ValueError,"Wait for active AI"):
+                w.extend_revision(old,True)
+            original["ai_status"]={"state":"complete"}
+            with self.assertRaises(ValueError):w.extend_revision(old,False)
+            clone=w.extend_revision(old,True)
+            self.assertEqual(clone["ai_calls_made"],0);new=clone["id"]
+            self.assertEqual(clone["inherited_roles"],roles);self.assertEqual(w.stored_source_bytes(),old_bytes)
+            self.assertNotEqual(new,old);self.assertTrue(w.get(new)["reuse_extraction"])
+            supplemental=b"Fictional invoice INV-200 references CN-100."
+            w.upload(new,"invoice.txt",len(supplemental),io.BytesIO(supplemental))
+            w.categorize(new,{**roles,"invoice.txt":"production"})
+            finish(new)
+            self.assertEqual(w.report(old),report)
+            self.assertEqual(w.stored_source_bytes(),old_bytes+len(supplemental))
+            with sqlite3.connect(w.get(new)["db"]) as db:
+                ids=dict(db.execute("SELECT path,id FROM documents WHERE present=1"))
+                self.assertEqual(len(ids),3)
+                self.assertEqual(db.execute("SELECT value FROM meta WHERE key='root'").fetchone()[0],str((w.get(new)["folder"]/"records").resolve()))
+            for name,value in originals.items():
+                self.assertEqual(ids[name],prior_ids[name]);self.assertEqual((original["folder"]/"records"/name).read_bytes(),value)
+                self.assertEqual((w.get(new)["folder"]/"records"/name).read_bytes(),value)
+            self.assertEqual(w.get(new)["parent_revision"],old)
+            self.assertEqual(w.get(new).get("ai_status",{}).get("state"),None)
     def _workflow(self,partial):
         host="prorec-test.invalid"
         origin="https://"+host

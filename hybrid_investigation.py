@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None):
     p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
@@ -116,5 +116,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         projection=focus_draft(primary_draft or ledger.get("fallback_report"),ledger["manifest"]["documents"])
         ledger["focused_display_draft"]=projection["draft"]
         ledger["focused_report_review"]={k:v for k,v in projection.items() if k!="draft"}
+    if revision_context:
+        from revision_review import revision_review
+        ledger["revision_review"]=revision_review(revision_context,prior_ledger,ledger)
     save_ledger(output_path,ledger)
     return ledger

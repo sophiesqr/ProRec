@@ -224,10 +224,74 @@ class CloudWorkspace(prorec.base.Workspace):
                     pass
         return result
 
+    def stored_source_bytes(self):
+        """Count unique physical source files inside this same session only."""
+        seen=set();total=0
+        for j in self.jobs.values():
+            for name in j["files"]:
+                p=j["folder"]/"records"/name
+                if not p.is_file() or p.is_symlink():
+                    # Missing source files are not physically stored.
+                    continue
+                st=p.stat();key=(st.st_dev,st.st_ino)
+                if key not in seen:seen.add(key);total+=st.st_size
+        return total
+
+    def extend_revision(self,parent_id,confirmed):
+        """Clone a finished, explicitly categorized run as a new staged revision.
+        No prior report is changed, no uploads are re-sent, no AI calls are initiated.
+        """
+        import json
+        import ingest
+        from contextlib import closing
+        if confirmed is not True:raise ValueError("Confirm public, non-sensitive records only")
+        with self.lock:
+            parent=self.get(parent_id)
+            if parent["state"] not in ("complete","failed") or not parent["db"].is_file() or parent["mode"]!="mixed":
+                raise ValueError("A finished categorized investigation with an extraction index is required")
+            if parent.get("ai_status",{}).get("state")=="running":raise ValueError("Wait for active AI analysis to finish before adding records")
+            category_file=parent["folder"]/"input_categories.json"
+            if not category_file.is_file() or category_file.is_symlink():raise ValueError("Previous source categories unavailable")
+            manifest=json.loads(category_file.read_text(encoding="utf-8"))
+            roles={k:v["category"] for k,v in manifest["files"].items()}
+            if manifest!=prorec.base.role_manifest(parent["folder"],roles):
+                raise ValueError("Previous source inventory changed; create a fresh investigation")
+            if set(roles)!=set(parent["files"]):raise ValueError("Previous file list mismatch")
+            if len(roles)>=500:raise ValueError("This investigation already has the maximum number of files")
+            if parent["bytes"]>=MAX_TOTAL:raise ValueError("This investigation already reaches the total file size limit")
+        jid=self.new("mixed",True)
+        j=self.get(jid)
+        try:
+            # Hard links are only within one isolated session; files remain immutable
+            # because new uploads are exclusive-create and never overwrite existing files.
+            for name,role in roles.items():
+                src=parent["folder"]/"records"/name;dst=j["folder"]/"records"/name
+                if src.is_symlink() or not src.is_file():raise ValueError("Previous source unavailable")
+                try:os.link(src,dst,follow_symlinks=False)
+                except OSError:
+                    if self.stored_source_bytes()+src.stat().st_size>MAX_TOTAL:
+                        raise ValueError("Insufficient session storage to carry forward prior sources")
+                    shutil.copy2(src,dst)
+                j["files"].append(name);j["bytes"]+=src.stat().st_size
+                if ingest.digest(dst)!=manifest["files"][name]["sha256"]:raise ValueError("A prior source changed during revision staging")
+            if j["bytes"]>MAX_TOTAL:raise ValueError("Combined sources exceed the investigation limit")
+            # Copy the prior SQLite extraction, not the prior AI report. The ingestion
+            # profile and content hashes decide reuse; failed/changed units are re-extracted.
+            with closing(sqlite3.connect(parent["db"].resolve().as_uri()+"?mode=ro",uri=True)) as orig,closing(sqlite3.connect(j["db"])) as dup:
+                orig.backup(dup)
+                dup.execute("UPDATE meta SET value=? WHERE key='root'",(str((j["folder"]/"records").resolve()),))
+                dup.commit()
+            j["reuse_extraction"]=True;j["parent_revision"]=parent_id
+            (j["folder"]/"revision.json").write_text(json.dumps({"parent_id":parent_id,"inherited_files":roles,"source_sha256":{name:manifest["files"][name]["sha256"] for name in roles}},ensure_ascii=False,indent=2),encoding="utf-8")
+            return {"id":jid,"parent_id":parent_id,"inherited_roles":roles,"carried_files":len(roles),"carried_bytes":j["bytes"],"ai_calls_made":0,"scope":"Combined revision retains previous sources and results. A new AI analysis requires a new authorization and may analyze earlier records again."}
+        except Exception:
+            self.discard(jid)
+            raise
+
     def upload(self, jid, name, length, stream):
         with self.lock:
-            total = sum(j["bytes"] for j in self.jobs.values())
-            if length > MAX_UPLOAD or total + length > MAX_TOTAL:
+            total = self.stored_source_bytes()
+            if length > MAX_UPLOAD or total + length > MAX_TOTAL or self.get(jid)["bytes"]+length>MAX_TOTAL:
                 raise ValueError("Cloud upload limit exceeded.")
             return super().upload(jid, name, length, stream)
 
@@ -391,7 +455,7 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/session/delete"):
+                if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -421,7 +485,9 @@ class Gateway(BaseHTTPRequestHandler):
                         return inner.js(200,calculate_from_payload(payload))
                     if path=="/ai/jobs":
                         with workspace.lock:
-                            return inner.js(200,[{"id":j["id"],"files":len(j["files"])} for j in workspace.jobs.values() if j["state"] in ("complete","failed") and j["db"].is_file()])
+                            return inner.js(200,[{"id":j["id"],"files":len(j["files"]),"parent_revision":j.get("parent_revision")} for j in workspace.jobs.values() if j["state"] in ("complete","failed") and j["db"].is_file()])
+                    if path=="/ai/extend":
+                        return inner.js(200,workspace.extend_revision(payload.get("job_id"),payload.get("confirmed")))
                     job=workspace.get(payload["job_id"])
                     if job["state"] not in ("complete","failed") or not job["db"].is_file():
                         raise ValueError("Finished extraction attempt with an evidence database required")
@@ -484,9 +550,16 @@ class Gateway(BaseHTTPRequestHandler):
                             session["active"]+=1
                         def worker():
                             try:
+                                revision_context=None;prior_ledger=None
+                                if job.get("parent_revision"):
+                                    revision_context=json.loads((job["folder"]/"revision.json").read_text(encoding="utf-8"))
+                                    parent_job=workspace.get(job["parent_revision"])
+                                    prior_path=parent_job["folder"]/"ai-ledger.json"
+                                    if parent_job.get("ai_status",{}).get("state")=="complete" and prior_path.is_file():
+                                        prior_ledger=json.loads(prior_path.read_text(encoding="utf-8"))
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),revision_context=revision_context,prior_ledger=prior_ledger,
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:

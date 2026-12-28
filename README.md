@@ -34,6 +34,7 @@ flowchart LR
 1. Add requests, productions and correspondence once.
 2. Review extracted files, extraction gaps and estimated workflow calls. Live external AI requires authorized access and explicit consent.
 3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report and a searchable Excel evidence workbook.
+4. Add supplemental records to a new same-session revision while preserving prior records, categories and reports. Unchanged extraction is reused where possible; new live AI still requires consent and its own call allowance. Compare uniquely matching request wording and changed draft labels, not automatic closure.
 
 Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to explore eight fictional records, six request items, an invoice discrepancy, possible contract-term and signature gaps, a referenced payment voucher, and follow-up correspondence. The demo is curated, not a live model response.
 

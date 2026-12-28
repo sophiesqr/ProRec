@@ -3,7 +3,7 @@ from browser_preflight import preflight
 from hybrid_investigation import investigate
 from pathlib import Path
 
-def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None):
+def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,revision_context=None,prior_ledger=None):
     guard.check(secret,approved_calls,consent)
     preview=preflight(db_path,request_ids,production_ids,uploaded_names=uploaded_names)
     calls=preview["maximum_planned_workflow_calls"]
@@ -16,4 +16,4 @@ def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consen
         raise ValueError("Investigation output already exists")
     guard.reserve(secret,calls,consent)
     return investigate(db_path,request_ids,production_ids,output_path,authorized=True,
-                       max_runs=preview["batch_workflow_calls"],enable_synthesis=True,max_group_runs=preview["batch_workflow_calls"] if grouped else 0,progress=progress,enable_targeted=grouped,uploaded_names=uploaded_names)
+                       max_runs=preview["batch_workflow_calls"],enable_synthesis=True,max_group_runs=preview["batch_workflow_calls"] if grouped else 0,progress=progress,enable_targeted=grouped,uploaded_names=uploaded_names,revision_context=revision_context,prior_ledger=prior_ledger)

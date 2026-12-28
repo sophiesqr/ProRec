@@ -68,6 +68,20 @@ def report_text(ledger):
         lines.extend([display[:split].rstrip(),"",*checklist,display[split:].lstrip(),""])
     else:
         lines.extend([*checklist,display,""])
+    revision=ledger.get("revision_review") or {}
+    if revision:
+        lines.extend(["## Supplemental production comparison",
+            f"{revision['inherited_file_count']} previous files carried forward; {len(revision['added_files'])} newly indexed files. {revision['exact_request_matches']} uniquely matching request descriptions compared.",
+            revision["scope"]])
+        if revision["added_files"]:
+            lines.append("New indexed files: "+", ".join(revision["added_files"][:20])+(f"; {len(revision['added_files'])-20} more in evidence workbook/ledger" if len(revision["added_files"])>20 else ""))
+        if revision["changes"]:
+            lines.extend(["| Matching requested record | Prior model label | Current model label | Current source citations |","|---|---|---|---|"])
+            for row in revision["changes"][:30]:
+                lines.append("| "+" | ".join(str(v).replace("|",r"\|").replace("\n"," ") for v in (row["requested"],row["old_status"],row["new_status"],row["new_citations"]))+" |")
+            if len(revision["changes"])>30:lines.append("Additional changed labels retained in evidence workbook and ledger.")
+        elif revision["prior_draft_available"]:lines.append("No changed labels extracted for uniquely matching request wording; this does not establish resolution or absence.")
+        else:lines.append("No prior consolidated reconciliation is available for comparison.")
     from evidence_relationships import diagram_text
     lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:

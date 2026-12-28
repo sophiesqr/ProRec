@@ -453,6 +453,17 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(r["text"],"Requested exact line two")
             self.assertTrue(r["quote_matches_extracted_text"])
             self.assertEqual(r["kind"],"extracted_unit")
+    def test_supplemental_status_comparison_is_exact_and_not_closure(self):
+        from revision_review import revision_review
+        header="| Request identifier | Requested records | Primary production status | Supporting evidence |\n|---|---|---|---|\n"
+        old={"global_report_candidate":header+"| 1 | Executed contract | NOT PRODUCED | SYN-A, page:1 |\n| 2 | Old scope | NOT PRODUCED | SYN-B, page:2 |"}
+        current={"global_report_candidate":header+"| 7 | Executed contract | FULLY PRODUCED | SYN-C, page:2 |\n| 2 | Expanded scope | PARTIALLY PRODUCED | SYN-D, page:3 |","manifest":{"documents":[{"path":"old.pdf"},{"path":"new.pdf"}]}}
+        result=revision_review({"parent_id":"SYN-PRIOR","inherited_files":{"old.pdf":"production"}},old,current)
+        self.assertEqual(result["exact_request_matches"],1)
+        self.assertEqual(result["unmatched_current_requests"],1)
+        self.assertEqual(result["changes"][0]["requested"],"Executed contract")
+        self.assertEqual(result["added_files"],["new.pdf"])
+        self.assertIn("does not prove fulfillment",result["scope"])
     def test_relationships_are_cross_document_candidates_not_causal_findings(self):
         from dify_backend import Evidence
         from evidence_relationships import relationships

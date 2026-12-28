@@ -100,10 +100,15 @@ def email_units(path):
     yield 'email:coverage','metadata','review','Email headers are reported text, not authenticated transmission evidence. Plain-text body only; verify MIME alternatives, embedded content and attachments separately.'
 
 
-def mixed_ingest(db, records):
+def mixed_ingest(db, records, *, resume_extraction=False):
     import ingest
     db=db.resolve();records=records.resolve()
-    if db.exists() or not records.is_dir() or db.is_relative_to(records):raise ValueError('Choose a new database outside the existing records folder')
+    if not records.is_dir() or db.is_relative_to(records):raise ValueError('Choose a database outside the records folder')
+    if db.exists():
+        if not resume_extraction or db.is_symlink():raise ValueError('Choose a new database outside the existing records folder')
+        with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as existing:
+            saved=existing.execute("SELECT value FROM meta WHERE key='root'").fetchone()
+            if not saved or saved[0]!=str(records):raise ValueError("Staged extraction database is not bound to this input folder")
     # Apply the existing ingestion engine in memory only; never change ingest.py.
     files=list(records.iterdir())
     if not files:raise ValueError('No records')
@@ -215,7 +220,7 @@ class Workspace:
             report=j['folder']/'investigation.md'
             if j['mode'] in ('pdf','mixed'):
                 self.change(j,'ingesting','Running local OCR. Counts update as documents commit; no exact page progress.')
-                s=self.command(j,([self.root/'lexaudit_app_v320.py','mixed-ingest','--db',j['db'],'--records',j['folder']/'records','--confirm-synthetic'] if j['mode']=='mixed' else [self.root/'ingest.py','--db',j['db'],'ingest',j['folder']/'records','--ocr']),'ingestion')
+                s=self.command(j,([self.root/'lexaudit_app_v320.py','mixed-ingest','--db',j['db'],'--records',j['folder']/'records','--confirm-synthetic']+(['--resume-extraction'] if j.get('reuse_extraction') else []) if j['mode']=='mixed' else [self.root/'ingest.py','--db',j['db'],'ingest',j['folder']/'records','--ocr']),'ingestion')
                 with self.lock:j['summary']={'ingestion':s}
                 if s.get('files')!=len(j['files']) or any(k not in ('complete','review') for k in s.get('document_status',{})):
                     raise RuntimeError('Ingestion incomplete; review extraction log before analysis')
@@ -375,10 +380,10 @@ class Tests(unittest.TestCase):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('command',choices=('serve','self-test','mixed-ingest'));p.add_argument('--no-browser',action='store_true');p.add_argument('--db',type=Path);p.add_argument('--records',type=Path);p.add_argument('--confirm-synthetic',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('command',choices=('serve','self-test','mixed-ingest'));p.add_argument('--no-browser',action='store_true');p.add_argument('--db',type=Path);p.add_argument('--records',type=Path);p.add_argument('--confirm-synthetic',action='store_true');p.add_argument('--resume-extraction',action='store_true',help='Reindex only a database explicitly bound to this input directory');a=p.parse_args()
     if a.command=='mixed-ingest':
         if not a.confirm_synthetic or not a.db or not a.records:p.error('Mixed ingestion requires database, records and synthetic confirmation')
-        print(json.dumps(mixed_ingest(a.db,a.records),indent=2));return 0
+        print(json.dumps(mixed_ingest(a.db,a.records,resume_extraction=a.resume_extraction),indent=2));return 0
     if a.command=='self-test':return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests)).wasSuccessful() else 1
     missing=[n for n in ('ingest.py','investigation_report_v260.py','reconcile_scans_v254.py','document_intelligence_v314.py','evidence_inventory_v310.py','classify_records_v311.py','contextual_mentions_v312.py','relationship_candidates_v313.py') if not (ROOT/n).is_file()]
     if missing:p.error('Move this script to your existing project folder. Missing: '+', '.join(missing))

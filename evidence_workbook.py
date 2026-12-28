@@ -94,6 +94,11 @@ def evidence_workbook(ledger):
     add_sheet("Citation checks",["Draft scope","Source file","Source ID","Locator","Locator check only","Missing locators"],citation_rows(),[27,40,30,22,30,45])
     add_sheet("Contract term leads",["Contract identifier","Kind","Date","Status","Source clause","Qualification","Follow-up","Related candidates"],
         ([f.get("contract_identifier"),f.get("kind"),f.get("date"),f.get("status"),f.get("clause"),f.get("qualification"),f.get("followup"),f.get("renewal_candidates")] for f in (ledger.get("temporal_obligations_screen") or {}).get("findings",[])),[25,25,15,40,70,55,65,70])
+    revision=ledger.get("revision_review") or {}
+    if revision:
+        add_sheet("Revision changes",["Matching requested record","Prior item","New item","Prior draft label","Current draft label","Prior citations","Current citations"],
+            ([r["requested"],r["old_item"],r["new_item"],r["old_status"],r["new_status"],r["old_citations"],r["new_citations"]] for r in revision.get("changes",[])),[65,20,20,35,35,65,65])
+        add_sheet("New revision sources",["File added in revision","Scope"],([f,revision["scope"]] for f in revision.get("added_files",[])),[65,100])
     def raw_rows():
         for label,draft in drafts:
             for line_n,line in enumerate(draft.splitlines(),1):

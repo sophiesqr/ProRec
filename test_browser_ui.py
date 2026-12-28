@@ -237,14 +237,15 @@ class BrowserUI(unittest.TestCase):
         with sync_playwright() as p:
             browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
             page=browser.new_page()
-            calls=[];executions=[];errors=[]
+            calls=[];executions=[];errors=[];category_payloads=[]
             page.on("pageerror",lambda e:errors.append(str(e)))
             def reply(route):
                 path=route.request.url.split("test.invalid")[-1];calls.append(path)
                 if path=="/guided":route.fulfill(content_type="text/html; charset=utf-8",body=guided_html("synthetic-token"))
                 elif path=="/new":route.fulfill(json={"id":"SYN-GUIDED"})
                 elif path.startswith("/upload/"):route.fulfill(json={"ok":True})
-                elif path.startswith("/categories/"):route.fulfill(json={"ok":True})
+                elif path=="/ai/extend":route.fulfill(json={"id":"SYN-GUIDED-REV","parent_id":"SYN-GUIDED","inherited_roles":{"request.txt":"request","production.txt":"production"},"carried_files":2})
+                elif path.startswith("/categories/"):category_payloads.append(route.request.post_data_json);route.fulfill(json={"ok":True})
                 elif path.startswith("/start/"):route.fulfill(json={"ok":True})
                 elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Synthetic extraction complete"})
                 elif path=="/ai/inventory":route.fulfill(json=[
@@ -306,6 +307,19 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#xlsx")).to_be_enabled()
             self.assertEqual(len(executions),1)
             self.assertEqual(executions[0]["approved_calls"],1)
+            page.locator("#add-more").click()
+            expect(page.locator("#supplement-note")).to_be_visible()
+            page.locator("#production-files").set_input_files({"name":"additional.txt","mimeType":"text/plain","buffer":b"new fictional supplement"})
+            page.locator("#public-only").check()
+            with page.expect_response(lambda response:response.url.endswith("/ai/preflight")):
+                page.locator("#start").click()
+            expect(page.locator("#plan-summary")).to_be_visible()
+            expect(page.locator("#plan-summary")).to_contain_text("up to 1 workflow call")
+            self.assertIn("/ai/extend",calls)
+            self.assertEqual(calls.count("/new"),1)
+            self.assertEqual(len([c for c in calls if c.startswith("/upload/")]),3)
+            self.assertEqual(category_payloads[-1],{"request.txt":"request","production.txt":"production","additional.txt":"production"})
+            self.assertEqual(len(executions),1) # Supplemental extraction does not initiate another model call.
             self.assertEqual(executions[0]["request_ids"],["SYN-R"])
             self.assertTrue(executions[0]["consent"])
             self.assertEqual(errors,[])

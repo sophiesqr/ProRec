@@ -29,17 +29,17 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <nav class="choice demo-nav"><a href="#demo-report">Narrative and tables</a><a href="#demo-gaps">Production gaps</a><a href="#demo-details">Timelines and relationships</a><a href="#demo-sources">Original records</a></nav>
 <article id="demo-report"></article><section id="demo-gaps"></section><div id="demo-details"></div><section id="demo-sources"></section></div>
 <div class="steps"><div id="step1" class="step current">1 · Upload records</div><div id="step2" class="step">2 · Review and analyze</div><div id="step3" class="step">3 · Read your report</div></div>
-<section id="upload-card" class="card"><h2>1. Add your records</h2><p>Put the documents into the appropriate group once. We use these choices throughout the investigation.</p>
+<section id="upload-card" class="card"><h2 id="upload-heading">1. Add your records</h2><p id="supplement-note" class="notice" hidden></p><p>Put the documents into the appropriate group once. We use these choices throughout the investigation.</p>
 <div class="files">
 <label class="file-box"><strong>Records requests</strong><small>Original and supplemental requests</small><input id="request-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label>
 <label class="file-box"><strong>Records produced</strong><small>Contracts, invoices, records, attachments</small><input id="production-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label>
 <label class="file-box"><strong>Correspondence</strong><small>Custodian responses, emails, letters</small><input id="correspondence-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label></div>
 <p id="file-total" class="muted small">Choose your files above.</p>
 <label><input type="checkbox" id="public-only"> I will upload only public, non-sensitive records and independently verify the results.</label>
-<button id="start">Review and extract records</button> <button id="discard" class="secondary" hidden>Discard staged upload</button>
+<button id="start">Review and extract records</button> <button id="cancel-supplement" class="secondary" hidden>Return to previous investigation</button> <button id="discard" class="secondary" hidden>Discard staged upload</button>
 <p id="upload-status" role="status"></p></section>
 <section id="review-card" class="card" hidden><h2>2. Review and analyze</h2><p id="review-summary" role="status"></p><progress id="progress" hidden></progress>
-<div id="role-review"></div><button id="prepare" class="secondary" hidden>Confirm document roles</button>
+<div id="role-review"></div><button id="prepare" class="secondary" hidden>Confirm document roles</button> <button id="add-more-review" class="secondary" hidden>Add supplemental records</button>
 <div id="plan" hidden><p id="plan-summary" class="notice"></p>
 <details id="access-details"><summary>Authorized AI analysis</summary><p>Enter your private ProRec access code to run live AI. The code is not a provider API key.</p>
 <label>AI access code <input id="secret" type="password" autocomplete="off"></label>
@@ -47,10 +47,10 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <button id="run" disabled>Run AI investigation</button></details>
 <p class="small"><a id="preliminary" target="_blank" rel="noopener noreferrer">Optional: preliminary rule-based review (not the AI report)</a></p></div>
 <p id="analysis-status" role="status"></p><button id="check-status" class="secondary" hidden>Check analysis status</button></section>
-<section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="xlsx" class="secondary">Download evidence workbook</button><button id="ledger" class="secondary">Download JSON ledger</button></div><section id="gaps"></section><article id="report"></article><div id="details"></div></section>
+<section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="xlsx" class="secondary">Download evidence workbook</button><button id="ledger" class="secondary">Download JSON ledger</button><button id="add-more" class="secondary">Add supplemental records</button></div><section id="gaps"></section><article id="report"></article><div id="details"></div></section>
 <p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity; download your reports before leaving. Local deletion does not erase external AI-provider data.</p></main>
 <script>
-"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,inventory=[],pollGeneration=0;
+"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,inventory=[],pollGeneration=0,revisionParent=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fail(message){$("error").hidden=false;$("error").textContent=message}
 function clearError(){$("error").hidden=true;$("error").textContent=""}
@@ -68,9 +68,20 @@ function files(){return inputs.flatMap(([id,category])=>Array.from($(id).files,f
 for(const [id] of inputs)$(id).onchange=()=>{$("file-total").textContent=files().length+" files selected · "+(files().reduce((n,x)=>n+x.file.size,0)/1e6).toFixed(2)+" MB";};
 $("demo-open").onclick=()=>{$("demo").hidden=false;openDemo();$("demo").scrollIntoView({behavior:"smooth"})};
 $("demo-close").onclick=()=>{$("demo").hidden=true};
+function beginSupplement(){
+ if(!job||busy)return;revisionParent=job;pollGeneration++;prepared=null;staged=false;clearError();
+ for(const [id] of inputs)$(id).value="";
+ $("public-only").checked=false;$("secret").value="";$("consent").checked=false;
+ $("upload-heading").textContent="1. Add supplemental records";$("supplement-note").hidden=false;$("supplement-note").textContent="Your previous categorized records and report stay intact. Add ONLY new or revised records. The new combined investigation reuses unchanged extraction where possible. Any new live AI work has a separate estimate and requires authorization.";
+ $("upload-card").hidden=false;$("review-card").hidden=true;$("report-card").hidden=true;$("plan").hidden=true;$("start").hidden=false;$("start").textContent="Review combined records";$("cancel-supplement").hidden=false;$("discard").hidden=true;$("file-total").textContent="Choose only additional files.";$("upload-status").textContent="";step(1);lockUpload(false);$("upload-card").scrollIntoView({behavior:"smooth"});
+}
+async function returnToParent(){
+ if(busy||!revisionParent)return;const old=revisionParent;revisionParent=null;job=old;sessionStorage.setItem("prorec-guided-job",job);$("supplement-note").hidden=true;$("cancel-supplement").hidden=true;$("upload-heading").textContent="1. Add your records";$("start").textContent="Review and extract records";$("upload-card").hidden=true;await resumeJob();
+}
+$("add-more").onclick=beginSupplement;$("add-more-review").onclick=beginSupplement;$("cancel-supplement").onclick=returnToParent;
 async function startStaged(){
  lockUpload(true);$("upload-status").textContent="Starting extraction…";$("discard").hidden=true;
- try{await api("/start/"+job,{});staged=false;$("start").hidden=true;await monitorExtraction();}
+ try{await api("/start/"+job,{});staged=false;revisionParent=null;$("start").hidden=true;$("cancel-supplement").hidden=true;await monitorExtraction();}
  catch(e){
   if(e.message.includes("Another cloud analysis is running")){busy=false;$("start").disabled=false;$("start").textContent="Retry analysis";$("discard").hidden=false;$("upload-status").textContent="The server is busy. Your uploads are retained; wait and click Retry analysis.";return;}
   // Start may have been accepted even if its response was lost.
@@ -80,15 +91,21 @@ async function startStaged(){
 }
 $("start").onclick=async()=>{
  if(busy)return;clearError();if(staged){await startStaged();return;}
- const list=files();if(!$("public-only").checked||!list.some(x=>x.category==="request")||!list.some(x=>x.category!=="request")){fail("Select at least one request and one supplied record or correspondence, and confirm the public-record notice.");return;}
- if(new Set(list.map(x=>x.file.name.toLowerCase())).size!==list.length){fail("Use distinct filenames for each uploaded document.");return;}
- lockUpload(true);try{
- const d=await api("/new",{mode:"mixed",confirmed:true});job=d.id;sessionStorage.setItem("prorec-guided-job",job);
- for(let i=0;i<list.length;i++){$("upload-status").textContent="Uploading "+(i+1)+" of "+list.length+"…";await api("/upload/"+job,undefined,list[i].file,list[i].file.name);}
- await api("/categories/"+job,Object.fromEntries(list.map(x=>[x.file.name,x.category])));staged=true;await startStaged();
- }catch(e){if(job&&!staged){try{await api("/discard/"+job,{});sessionStorage.removeItem("prorec-guided-job");job=null;}catch(_){}}lockUpload(false);fail(e.message)}
+ const list=files();if(!$("public-only").checked||!list.length||(!revisionParent&&(!list.some(x=>x.category==="request")||!list.some(x=>x.category!=="request")))){fail(revisionParent?"Choose at least one supplemental record and confirm the public-record notice.":"Select at least one request and one supplied record or correspondence, and confirm the public-record notice.");return;}
+ if(new Set(list.map(x=>x.file.name.toLowerCase())).size!==list.length){fail("Use distinct filenames for each new document.");return;}
+ const prior=revisionParent;let created=null;lockUpload(true);
+ try{
+ const d=prior?await api("/ai/extend",{job_id:prior,confirmed:true}):await api("/new",{mode:"mixed",confirmed:true});
+ job=d.id;created=job;sessionStorage.setItem("prorec-guided-job",job);
+ const inherited=d.inherited_roles||{},used=new Set(Object.keys(inherited).map(x=>x.toLowerCase())),newRoles={};
+ if(prior)$("upload-status").textContent="Carried forward "+d.carried_files+" prior files. Uploading supplemental records…";
+ for(let i=0;i<list.length;i++){let name=list[i].file.name,attempt=1;const original=name;const dot=name.lastIndexOf("."),suffix=dot>=0?name.slice(dot):"",stem=dot>=0?name.slice(0,dot):name;
+ while(used.has(name.toLowerCase())){const prefix="Supplement-"+attempt+++"-";name=prefix+stem.slice(0,200-prefix.length-suffix.length)+suffix;}
+ used.add(name.toLowerCase());newRoles[name]=list[i].category;$("upload-status").textContent="Uploading new file "+(i+1)+" of "+list.length+"…"+(original!==name?" Same-name revision preserved as "+name: "");await api("/upload/"+job,undefined,list[i].file,name);}
+ await api("/categories/"+job,{...inherited,...newRoles});staged=true;await startStaged();
+ }catch(e){if(created&&!staged){try{await api("/discard/"+created,{});job=prior||null;if(prior)sessionStorage.setItem("prorec-guided-job",prior);else sessionStorage.removeItem("prorec-guided-job");}catch(_){}}lockUpload(false);fail(e.message)}
 };
-$("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your originals remain unchanged."))return;try{await api("/discard/"+job,{});job=null;staged=false;sessionStorage.removeItem("prorec-guided-job");$("discard").hidden=true;$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";lockUpload(false);}catch(e){fail(e.message)}};
+$("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your previous investigation and originals remain unchanged."))return;try{await api("/discard/"+job,{});staged=false;$("discard").hidden=true;lockUpload(false);if(revisionParent){await returnToParent();return;}job=null;sessionStorage.removeItem("prorec-guided-job");$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";}catch(e){fail(e.message)}};
 async function monitorExtraction(){
  const generation=++pollGeneration;step(2);$("review-card").hidden=false;$("progress").hidden=false;$("progress").removeAttribute("value");
  while(generation===pollGeneration){let s;try{s=await api("/status/"+job)}catch(e){fail("Status unavailable. Resume this investigation to check before restarting. "+e.message);return;}
@@ -99,7 +116,7 @@ async function monitorExtraction(){
 async function loadInventory(){
  step(2);$("review-card").hidden=false;$("progress").hidden=true;
  try{inventory=await api("/ai/inventory",{job_id:job})}catch(e){fail("No usable extraction inventory is available. "+e.message);return;}
- $("review-summary").textContent=inventory.length+" indexed files. Confirmed upload categories are carried forward.";
+ $("review-summary").textContent=inventory.length+" indexed files. Confirmed upload categories are carried forward.";$("add-more-review").hidden=false;
  $("role-review").replaceChildren();let unknown=false;for(const d of inventory){
  const row=document.createElement("label");row.textContent=d.path+" ("+d.status+") ";const select=document.createElement("select");select.dataset.id=d.id;
  for(const [value,label] of [["","Choose role"],["request","Records request"],["production","Production or correspondence"]]){const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);}
@@ -128,7 +145,7 @@ $("run").onclick=async()=>{if(!prepared||!$("consent").checked)return;clearError
  catch(e){$("secret").value="";prepared=null;fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;}
 };
 async function monitorAI(){
- let generation=++pollGeneration;step(2);$("progress").hidden=false;
+ $("add-more-review").hidden=true;let generation=++pollGeneration;step(2);$("progress").hidden=false;
  while(generation===pollGeneration){let s;try{s=await api("/ai/status",{job_id:job})}catch(e){fail("Status unavailable. Check before retrying. "+e.message);$("check-status").hidden=false;return;}
  $("analysis-status").textContent=({"batch analysis":"Reviewing the provided records…","reconciliation":"Reconciling the evidence…","source verification":"Checking source references…","limited cross-group synthesis":"Connecting related records across groups…"})[s.stage]||s.message||s.state;
  if(s.total_batches){$("progress").max=s.total_batches;$("progress").value=s.completed_batches||0;}else $("progress").removeAttribute("value");
@@ -163,6 +180,7 @@ function renderLedger(ledger,prefix=""){
  const relations=ledger.evidence_relationships||{};if(relations.groups&&relations.groups.length){const panel=element("details");panel.open=prefix==="demo-";panel.append(element("summary","Evidence relationship map ("+relations.groups.length+" shared identifiers)"),element("p",relations.scope));for(const group of relations.groups.slice(0,25)){const row=element("div"),id=element("div",group.identifier.toUpperCase()),nodes=element("div");row.className="relationship";id.className="identifier";for(const n of group.records.slice(0,6)){const node=element("div");node.className="record-node";node.append(element("strong",alias(n.source_id)),element("br"));for(const loc of n.locators.slice(0,4)){node.append(support.link(n.source_id,loc,"",loc),document.createTextNode("  "));}nodes.append(node);}if(group.records.length>6)nodes.append(element("small",(group.records.length-6)+" additional records in ledger"));row.append(id,nodes);panel.append(row);}if(relations.groups.length>25)panel.append(element("p","Additional shared identifiers are retained in the complete ledger."));$("details").append(panel);}
  const discovery=ledger.discovery_inventory||{};for(const [key,title] of [["people_candidates","People and roles to verify"],["signals","Additional evidence and missing information"]]){const rows=discovery[key]||[];if(!rows.length)continue;const panel=element("details");panel.append(element("summary",title+" ("+rows.length+")"),element("p",discovery.scope));for(const row of rows.slice(0,200)){const p=element("p",(row.name_candidate||row.kind)+" — "+row.quote+" ");p.append(support.link(row.source_id,row.locator,row.quote),document.createTextNode(" "+row.qualification));panel.append(p);}$("details").append(panel);}
  const temporal=ledger.temporal_obligations_screen||{};if(temporal.findings&&temporal.findings.length){const panel=element("details");panel.append(element("summary","Contract term and renewal follow-up"),element("p",temporal.scope));for(const row of temporal.findings){panel.append(element("h4",row.contract_identifier+" — "+row.kind+" "+row.date),element("p",row.status+" — "+row.qualification),element("p",row.clause.quote),support.link(row.clause.source_id,row.clause.locator,row.clause.quote),element("p",row.followup));}$("details").append(panel);}
+ const revision=ledger.revision_review||{};if(revision.parent_id){const panel=element("details");panel.open=true;panel.append(element("summary","Supplemental production comparison"),element("p",revision.inherited_file_count+" prior files carried forward; "+revision.added_files.length+" new indexed files. "+revision.scope));for(const row of revision.changes.slice(0,30)){const note=element("p");note.append(element("strong",row.requested),document.createTextNode(" — "+row.old_status+" → "+row.new_status+" "));support.append(note,row.new_citations);panel.append(note);}if(!revision.changes.length)panel.append(element("p","No changed labels extracted from uniquely matching request wording; verify original records."));$("details").append(panel);}
  const cov=ledger.report_coverage||{};const details=element("details"),summary=element("summary","Evidence coverage and verification");details.append(summary,element("p",(cov.not_considered_files||0)+" files not considered; "+(cov.partial_or_flagged_files||0)+" flagged or partial. Download the complete evidence ledger for detailed citations and coverage."));$("details").append(details);
 }
 function openDemo(){
@@ -182,7 +200,7 @@ async function download(kind){
 }
 $("word").onclick=()=>download("docx");$("pdf").onclick=()=>download("pdf");$("xlsx").onclick=()=>download("xlsx");
 $("ledger").onclick=async()=>{try{const value=await api("/ai/result",{job_id:job});const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"})),a=element("a");a.href=url;a.download="ProRec-evidence-ledger.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e.message)}};
-$("resume-load").onclick=async()=>{clearError();$("resume").hidden=false;try{const jobs=await api("/ai/jobs",{});$("resume-jobs").replaceChildren();for(const j of jobs)$("resume-jobs").append(new Option(j.id+" ("+j.files+" files)",j.id));$("resume-status").textContent=jobs.length?"Select a completed extraction.":"No completed investigations in this session."; }catch(e){fail(e.message)}};
+$("resume-load").onclick=async()=>{clearError();$("resume").hidden=false;try{const jobs=await api("/ai/jobs",{});$("resume-jobs").replaceChildren();for(const j of jobs)$("resume-jobs").append(new Option((j.parent_revision?"Supplemental revision · ":"Original investigation · ")+j.id+" ("+j.files+" files)",j.id));$("resume-status").textContent=jobs.length?"Select a completed extraction.":"No completed investigations in this session."; }catch(e){fail(e.message)}};
 $("resume-use").onclick=async()=>{job=$("resume-jobs").value;if(!job)return;sessionStorage.setItem("prorec-guided-job",job);await resumeJob();};
 async function resumeJob(){try{const s=await api("/ai/status",{job_id:job});$("upload-card").hidden=true;$("review-card").hidden=false;if(s.state==="complete"){await showReport();return;}if(s.state==="running"){await monitorAI();return;}await loadInventory();}catch(e){try{const s=await api("/status/"+job);if(["queued","ingesting","reporting"].includes(s.state)){await monitorExtraction();return;}if(s.state==="complete"||s.state==="failed"){await loadInventory();return;}}catch(_){}sessionStorage.removeItem("prorec-guided-job");job=null;fail("Unable to resume the previous session. Start a new investigation if necessary.");}}
 $("delete").onclick=async()=>{if(!confirm("Delete all local temporary records and reports for this session? Download reports first."))return;try{await api("/session/delete",{confirm_delete:true});sessionStorage.removeItem("prorec-guided-job");window.location.reload();}catch(e){fail(e.message);}};
