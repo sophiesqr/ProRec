@@ -7,6 +7,17 @@ from cross_batch import fingerprint,reconcile_ledger
 from dify_backend import DifyClient
 
 class HybridTest(unittest.TestCase):
+    def test_execution_guard(self):
+        from execution_guard import ExecutionGuard
+        g=ExecutionGuard(3)
+        with patch.dict("os.environ",{"PROREC_OPERATOR_SECRET":"x"*32}):
+            for secret,consent in [("wrong",True),("x"*32,False)]:
+                with self.assertRaises(ValueError): g.reserve(secret,2,consent)
+            self.assertEqual(g.remaining,3)
+            self.assertEqual(g.reserve("x"*32,2,True),1)
+            with self.assertRaises(ValueError): g.reserve("x"*32,2,True)
+            self.assertEqual(g.remaining,1)
+            with self.assertRaises(ValueError): ExecutionGuard().reserve("x"*32,1,True)
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
