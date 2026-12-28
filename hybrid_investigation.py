@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False):
     p=plan(db_path,request_ids,production_ids,budget=budget)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
@@ -47,6 +47,11 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         try:
             ledger["group_execution"]=execute_groups(p["requests"],p["batches"],results,authorized=authorized,max_group_runs=max_group_runs)
             ledger["global_status"]=ledger["group_execution"]["global_status"]
+            if enable_targeted and ledger["group_execution"]["all_groups_reported"]:
+                from cross_group_synthesis import synthesize_selected
+                notify("limited cross-group synthesis",len(results))
+                ledger["limited_cross_group_draft"]=synthesize_selected(p["requests"],p["batches"],ledger["group_execution"],authorized=authorized)
+                ledger["global_status"]="GROUPS REVIEWED - EXHAUSTIVE GLOBAL SYNTHESIS NOT ESTABLISHED"
         except (ValueError,WorkflowError):
             ledger["global_status"]="GROUP EXECUTION BLOCKED - NO GLOBAL ABSENCE FINDINGS"
     elif synthesis is not None and ledger["strict_extraction_coverage_gate"]:
