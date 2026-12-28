@@ -49,9 +49,12 @@ def database_progress(path):
     if not path.is_file(): return {}
     try:
         with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=.2)) as db:
+            current=db.execute("SELECT path FROM documents WHERE present=1 AND status='processing' ORDER BY path LIMIT 1").fetchone()
+            counts=db.execute("SELECT count(*),sum(CASE WHEN u.method IN ('ocr','native+ocr','masked-visible-extraction') THEN 1 ELSE 0 END),sum(CASE WHEN u.method IN ('existing-ocr-text-layer','native-image-ocr-deferred','native-small-image-ocr-deferred') THEN 1 ELSE 0 END) FROM units u JOIN documents d ON d.id=u.doc_id WHERE d.present=1 AND u.method!='metadata'").fetchone()
             return {'files_seen':db.execute('SELECT count(*) FROM documents WHERE present=1').fetchone()[0],
                     'files_finished':db.execute("SELECT count(*) FROM documents WHERE present=1 AND status!='processing'").fetchone()[0],
-                    'stored_units':db.execute('SELECT count(*) FROM units').fetchone()[0]}
+                    'stored_units':counts[0],'ocr_units':counts[1] or 0,'reused_image_text_units':counts[2] or 0,
+                    'current_file':current[0] if current else None}
     except sqlite3.Error: return {}
 
 
@@ -219,7 +222,7 @@ class Workspace:
         try:
             report=j['folder']/'investigation.md'
             if j['mode'] in ('pdf','mixed'):
-                self.change(j,'ingesting','Running local OCR. Counts update as documents commit; no exact page progress.')
+                self.change(j,'ingesting','Extracting local text and OCRing pages where needed. Counts update as files and source units are indexed.')
                 s=self.command(j,([self.root/'lexaudit_app_v320.py','mixed-ingest','--db',j['db'],'--records',j['folder']/'records','--confirm-synthetic']+(['--resume-extraction'] if j.get('reuse_extraction') else []) if j['mode']=='mixed' else [self.root/'ingest.py','--db',j['db'],'ingest',j['folder']/'records','--ocr']),'ingestion')
                 with self.lock:j['summary']={'ingestion':s}
                 if s.get('files')!=len(j['files']) or any(k not in ('complete','review') for k in s.get('document_status',{})):

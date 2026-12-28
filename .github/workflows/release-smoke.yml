@@ -17,6 +17,8 @@ jobs:
       - run: python release_smoke.py
       - name: Verify mixed-format extraction in release container
         run: docker exec prorec-release-smoke python benchmark_mixed_investigation.py
+      - name: Verify searchable OCR-layer reuse against image-only pages
+        run: docker exec prorec-release-smoke python benchmark_searchable_ocr.py
       - name: Capture logs and stop container
         if: always()
         run: |

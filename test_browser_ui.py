@@ -333,6 +333,29 @@ class BrowserUI(unittest.TestCase):
             for session in list(cloud.sessions.values()):shutil.rmtree(session["workspace"].root,ignore_errors=True)
             cloud.sessions.clear()
 
+    def test_guided_shows_real_extraction_counts(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page()
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/new":route.fulfill(json={"id":"SYN-PROGRESS"})
+                elif path.startswith(("/upload/","/categories/","/start/")):route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"ingesting","files":["request.txt","production.pdf"],"progress":{"files_finished":1,"stored_units":18,"reused_image_text_units":12,"current_file":"production.pdf"}})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided")
+            page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"fictional request"})
+            page.locator("#production-files").set_input_files({"name":"production.pdf","mimeType":"application/pdf","buffer":b"fictional record"})
+            page.locator("#public-only").check();page.locator("#start").click()
+            expect(page.locator("#review-summary")).to_contain_text("1 of 2 files processed")
+            expect(page.locator("#review-summary")).to_contain_text("12 image-page text units reused")
+            expect(page.locator("#review-summary")).to_contain_text("Currently processing: production.pdf")
+            expect(page.locator("#progress")).to_have_attribute("value","1")
+            expect(page.locator("#progress")).to_have_attribute("max","2")
+            browser.close()
+
     def test_guided_large_production_offers_explicit_focused_initial_review(self):
         from guided_ui import guided_html
         with sync_playwright() as p:

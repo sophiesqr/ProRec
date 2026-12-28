@@ -1,5 +1,5 @@
 """LexAudit experimental local ingestion. Originals are never modified."""
-import argparse, csv, hashlib, json, os, re, sqlite3, sys
+import argparse, csv, hashlib, json, os, re, sqlite3, sys, time
 from pathlib import Path
 
 SUPPORTED={'.pdf','.txt','.csv','.docx','.xlsx','.png','.jpg','.jpeg','.tif','.tiff'}
@@ -26,6 +26,42 @@ def digest(p):
 def ocr(image,lang):
     import pytesseract
     return pytesseract.image_to_string(image,lang=lang,timeout=90)
+
+def reusable_text_layer(page, native):
+    """Fast-screening candidates only; never a completeness certification.
+
+    A full-page scan with an existing invisible text layer is commonly a searchable
+    OCR PDF, even for a short receipt or sparse form. Reuse the text layer where
+    it has meaningful text; retain review status and never skip OCR for a page
+    with just a visible heading over a large image. Comprehensive mode is unchanged.
+    """
+    import fitz
+    text=native.strip()
+    words=re.findall(r"\b[^\W_]+\b",text)
+    if len(text)>=200 and len(re.findall(r"\b[^\W\d_]{2,}\b",text))>=30:
+        return "native-image-ocr-deferred"
+    if len(text)<12 or sum(c.isalnum() for c in text)<10 or len(words)<2 or "\ufffd" in text:
+        return None
+    try:
+        page_area=page.rect.get_area()
+        if not page_area:return None
+        image_areas=[(fitz.Rect(info["bbox"]) & page.rect).get_area()/page_area for info in page.get_image_info()]
+        if not image_areas:return None
+        if max(image_areas)>=.60:
+            trace=page.get_texttrace()
+            invisible=sum(sum(chr(c[0]).isalnum() for c in span["chars"] if 0<=c[0]<=0x10ffff) for span in trace if span.get("type")==3)
+            # The invisible layer must represent most of the actual extracted text;
+            # a watermark or page number alone cannot qualify a mixed scan.
+            alnum=sum(c.isalnum() for c in text)
+            if invisible>=10 and invisible>=.75*alnum:
+                return "existing-ocr-text-layer"
+        elif sum(image_areas)<=.04 and len(text)>=40 and len(words)>=5:
+            # Small graphics/stamps may still contain relevant visual evidence;
+            # every such reused page is explicitly flagged for review.
+            return "native-small-image-ocr-deferred"
+    except (RuntimeError,ValueError,TypeError,KeyError,OverflowError):
+        pass
+    return None
 
 def pdf_units(p, enable_ocr, lang):
     import fitz
@@ -78,9 +114,9 @@ def pdf_units(p, enable_ocr, lang):
                     yield loc,'native','ok',native; continue
                 # Fast screening is opt-in; retain review status for image-bearing pages.
                 if os.environ.get('PROREC_OCR_MODE') == 'screening' and images:
-                    words=re.findall(r'\b[^\W\d_]{2,}\b',native)
-                    if len(native.strip())>=200 and len(words)>=30:
-                        yield loc,'native-image-ocr-deferred','review',native; continue
+                    reused=reusable_text_layer(page,native)
+                    if reused:
+                        yield loc,reused,'review',native; continue
                 if not enable_ocr:
                     yield loc,'native','review',native; continue
                 scale=min(2.5,3500/max(page.rect.width,page.rect.height))
@@ -133,7 +169,7 @@ def units(p, enable_ocr, lang):
                 except Exception as e: yield f'image:{i}','error','error',str(e)[:1000]
 
 def ingest(db,root,enable_ocr,lang):
-    profile=f'v2-layout-v2|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
+    profile=f'v2-layout-v3|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
     old=db.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     if old and old[0]!=str(root): raise ValueError('Database belongs to a different input folder; use a separate database per matter.')
     with db:
@@ -170,7 +206,7 @@ def ingest(db,root,enable_ocr,lang):
                         SELECT ?,locator,method,status,text FROM units WHERE doc_id=? ORDER BY id""",(doc_id,cached['id']))
                     db.execute('UPDATE documents SET status=?,error=? WHERE id=?',(cached['status'],cached['error'],doc_id))
                 continue
-            count=0; flagged=False; failed=False
+            count=0; flagged=False; failed=False; last_commit=time.monotonic()
             try:
                 for loc,method,state,text in units(p,enable_ocr,lang):
                     # Bound stored units without losing source text. Part suffix is deterministic.
@@ -178,7 +214,8 @@ def ingest(db,root,enable_ocr,lang):
                         part=text[offset:offset+12000]; loc2=loc if len(text)<=12000 else f'{loc}/part:{offset//12000+1}'
                         db.execute('INSERT INTO units(doc_id,locator,method,status,text) VALUES(?,?,?,?,?)',(doc_id,loc2,method,state,part if state!='error' else ''))
                     flagged |= state!='ok'; failed |= state=='error'; count+=1
-                    if count%50==0: db.commit()
+                    if count%50==0 or time.monotonic()-last_commit>=1.5:
+                        db.commit();last_commit=time.monotonic()
                 if digest(p)!=sha: raise ValueError('Source changed during extraction; rerun ingestion')
                 status='partial' if failed else 'review' if flagged or not count else 'complete'
                 error='One or more extraction units failed' if failed else 'No extractable units' if not count else None

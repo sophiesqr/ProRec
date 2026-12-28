@@ -122,6 +122,12 @@ async function monitorExtraction(){
  const generation=++pollGeneration;step(2);$("review-card").hidden=false;$("progress").hidden=false;$("progress").removeAttribute("value");
  while(generation===pollGeneration){let s;try{s=await api("/status/"+job)}catch(e){fail("Status unavailable. Resume this investigation to check before restarting. "+e.message);return;}
  $("review-summary").textContent=s.message||"Extracting and indexing your records…";$("upload-status").textContent=s.state==="queued"?"Extraction queued. AI has not started.":s.state==="ingesting"?"Extracting and indexing files. AI has not started.":s.state==="reporting"?"Building preliminary extraction review. AI has not started.":s.message||"Reviewing extraction…";
+ if(s.state==="ingesting"&&s.progress&&Array.isArray(s.files)&&s.files.length){
+  const q=s.progress,total=s.files.length,done=Math.min(total,q.files_finished||0);
+  $("progress").max=total;$("progress").value=done;
+  $("review-summary").textContent=done+" of "+total+" files processed · "+(q.stored_units||0)+" extracted source units · "+(q.reused_image_text_units||0)+" image-page text units reused. "+(q.current_file?"Currently processing: "+q.current_file+". ":"")+"AI has not started.";
+ }
+ else $("progress").removeAttribute("value");
  if(s.state==="complete"||s.state==="failed"){$("progress").hidden=true;busy=false;$("upload-status").textContent=s.state==="complete"?"Extraction complete. Continue to Review and analyze; AI has not yet started.":"Extraction finished with review flags. Review usable files and AI readiness below.";await loadInventory();$("review-card").scrollIntoView({behavior:"smooth"});return;}
  if(s.state==="discarded"){fail("This investigation was discarded.");return;}await sleep(1600);}
 }

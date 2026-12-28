@@ -570,6 +570,24 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),before)
             with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,sid,"page:99")
             with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,"../secret","page:2")
+    def test_screening_reuses_existing_ocr_layer_but_not_visible_cover(self):
+        import fitz,ingest,tempfile,os
+        from pathlib import Path
+        from unittest.mock import patch
+        from benchmark_searchable_ocr import fixture
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/"fictional.pdf";fixture(p,searchable=2)
+            with patch.dict(os.environ,{"PROREC_OCR_MODE":"screening"}),patch.object(ingest,"ocr",return_value="Fictional scanned text") as engine:
+                rows=[x for x in ingest.pdf_units(p,True,"eng") if not x[0].endswith("/layout")]
+            self.assertEqual([r[1] for r in rows],["existing-ocr-text-layer","existing-ocr-text-layer","ocr","native+ocr"])
+            self.assertEqual(engine.call_count,2)
+            self.assertTrue(all(r[2]=="review" for r in rows))
+            self.assertIn("SXR-101",rows[0][3])
+            with patch.dict(os.environ,{"PROREC_OCR_MODE":"comprehensive"}),patch.object(ingest,"ocr",return_value="Fictional scanned text") as engine:
+                rows=list(ingest.pdf_units(p,True,"eng"))
+            self.assertEqual(engine.call_count,4)
+            self.assertFalse(any(r[1]=="existing-ocr-text-layer" for r in rows))
+
     def test_ocr_source_highlight_requires_exact_visible_word_sequence(self):
         import fitz
         from types import SimpleNamespace
