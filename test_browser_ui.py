@@ -189,6 +189,19 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(counts,{"new":1,"upload":2,"start":2,"discard":0,"categories":1})
             browser.close()
 
+    def test_public_static_demo(self):
+        from guided_ui import static_demo_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+            page.set_content(static_demo_html())
+            expect(page.locator("#demo-report")).to_contain_text("$19,800")
+            expect(page.locator("#demo-gaps")).to_contain_text("Incomplete requested records")
+            expect(page.locator("#demo-sources details")).to_have_count(8)
+            expect(page.locator("#demo-details .relationship").first).to_be_visible()
+            self.assertEqual(errors,[])
+            browser.close()
+
     def test_guided_workflow_demo_then_authorized_run(self):
         from guided_ui import guided_html
         with sync_playwright() as p:
@@ -220,7 +233,12 @@ class BrowserUI(unittest.TestCase):
             page.goto("https://test.invalid/guided")
             page.locator("#demo-open").click()
             expect(page.locator("#demo")).to_be_visible()
-            expect(page.locator("#demo")).to_contain_text("$150")
+            expect(page.locator("#demo")).to_contain_text("$1,800")
+            expect(page.locator("#demo-gaps")).to_contain_text("Requested records not identified")
+            expect(page.locator("#demo-details .relationship").first).to_contain_text("AB-240")
+            expect(page.locator("#demo-details .chronology").first).to_be_visible()
+            expect(page.locator("#demo-sources details")).to_have_count(8)
+            expect(page.locator("#demo-report table")).to_have_count(2)
             self.assertFalse(any(path.startswith("/ai/") or path=="/new" for path in calls))
             page.locator("#demo-close").click()
             page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"fictional request"})
@@ -244,11 +262,11 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#report")).to_contain_text("Synthetic guided finding")
             expect(page.locator("#gaps")).to_contain_text("Requested records not identified")
             expect(page.locator("#gaps")).to_contain_text("production.txt, line:1")
-            page.get_by_text("Underlying events (1)",exact=True).click()
-            expect(page.locator(".chronology")).to_contain_text("2026-01-01")
+            page.locator("#details").get_by_text("Underlying events (1)",exact=True).click()
+            expect(page.locator("#details .chronology")).to_contain_text("2026-01-01")
             page.get_by_text("Evidence relationship map (1 shared identifiers)",exact=True).click()
-            expect(page.locator(".relationship")).to_contain_text("CN-100")
-            expect(page.locator(".relationship")).to_contain_text("production.txt")
+            expect(page.locator("#details .relationship")).to_contain_text("CN-100")
+            expect(page.locator("#details .relationship")).to_contain_text("production.txt")
             expect(page.locator("#report table")).to_have_count(1)
             expect(page.locator("#word")).to_be_enabled()
             self.assertEqual(len(executions),1)

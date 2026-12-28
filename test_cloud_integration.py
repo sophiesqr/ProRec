@@ -34,6 +34,15 @@ class CloudIntegration(unittest.TestCase):
                     return response.status,dict(response.getheaders()),response.read()
                 finally:conn.close()
             try:
+                # Public sample is immutable, works without workspace cookie, and does not call AI.
+                before=len(cloud.sessions)
+                status,h,body=call("/demo/export/docx")
+                self.assertEqual(status,200);self.assertTrue(body.startswith(b"PK"))
+                self.assertEqual(len(cloud.sessions),before)
+                self.assertFalse(model.called)
+                status,h,body=call("/demo/export/pdf",extra={"Sec-Fetch-Site":"cross-site"})
+                self.assertEqual(status,200);self.assertTrue(body.startswith(b"%PDF"))
+                self.assertEqual(len(cloud.sessions),before)
                 status,headers,body=call("/")
                 self.assertEqual(status,200)
                 cookie=headers["Set-Cookie"].split(";")[0]

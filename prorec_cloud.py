@@ -294,7 +294,7 @@ class Gateway(BaseHTTPRequestHandler):
             return self.reject(403, "Invalid host.")
 
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
-            if method != "GET" or path not in ("/","/guided"):
+            if method != "GET" or path not in ("/","/guided","/demo/export/docx","/demo/export/pdf"):
                 return self.reject(403, "Cross-site requests prohibited.")
             self.headers.replace_header("Sec-Fetch-Site", "none")
     
@@ -316,6 +316,19 @@ class Gateway(BaseHTTPRequestHandler):
         if self.headers.get("Transfer-Encoding"):
             return self.reject(400, "Chunked requests are unsupported.")
 
+        # Public, immutable illustrative report only. No visitor workspace or model call.
+        if method=="GET" and path in ("/demo/export/docx","/demo/export/pdf"):
+            from fictional_demo import demo_export
+            kind=path.rsplit("/",1)[1]
+            data=demo_export(kind)
+            ctype="application/pdf" if kind=="pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            self.send_response(200)
+            self.send_header("Content-Type",ctype)
+            self.send_header("Content-Disposition",f'attachment; filename="ProRec_Illustrative_Investigation.{kind}"')
+            self.send_header("Content-Length",str(len(data)))
+            self.send_header("Cache-Control","public, max-age=300")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.end_headers();self.wfile.write(data);return
         cookies = SimpleCookie()
 
         try:
@@ -330,7 +343,7 @@ class Gateway(BaseHTTPRequestHandler):
             session = sessions.get(sid)
 
             if session is None:
-                if method != "GET" or path != "/":
+                if method != "GET" or path not in ("/","/guided"):
                     return self.reject(403, "Open the ProRec homepage first.")
 
                 if len(sessions) >= MAX_SESSIONS:

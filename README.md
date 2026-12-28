@@ -2,70 +2,71 @@
 
 **Legal AI engineering portfolio · Experimental public alpha**
 
-[![Live application](https://img.shields.io/badge/Launch-ProRec-2563eb)](https://prorec.onrender.com)
+[![Launch guided ProRec](https://img.shields.io/badge/Launch-guided%20ProRec-205d62)](https://prorec.onrender.com/guided) · [Interactive fictional investigation](https://sophiesqr.github.io/ProRec/) · [Advanced workbench](https://prorec.onrender.com/)
 
-**[Launch the interactive application](https://prorec.onrender.com)** · [Original synthetic demonstration](https://sophiesqr.github.io/ProRec/)
+ProRec is a Python-based legal-AI and document intelligence prototype for public records investigations. Developed from LexAudit, it reconciles request scope with the supplied production, helps surface discrepancies and related records, and presents traceable investigative findings for independent human review.
 
-ProRec is a Python-based document intelligence and evidence reconciliation prototype for public records investigations. Developed from LexAudit, it focuses on traceable findings, document extraction and human-verifiable review rather than unsupported conclusions.
-
-## Architecture & workflow
+## Explore the workflow
 
 ```mermaid
-flowchart TD
- A["Upload requests, productions and correspondence"] --> B["Validate files, extract text and OCR scanned PDFs"]
- B --> C["Classify records, label contents and index source evidence"]
- C --> D["Analyze request items, scope and date ranges"]
- C --> E["Inventory produced records and agency correspondence"]
- D --> F["Cross-reference requests against production evidence"]
- E --> F
- F --> G["Screen apparent partial coverage, no matches and unresolved dispositions"]
- F --> L["Analyze whether the custodian complied with Louisiana public records statutes"]
- L --> I
- F --> H["Flag inconsistencies, missing components and references to additional records"]
- G --> I["Prioritize investigative leads and draft supplemental requests"]
- H --> I
- I --> J["Draft source-cited investigative report and flag human review"]
- J --> K["Compare supplemental productions in cumulative case snapshots"]
- K -.-> A
+flowchart LR
+    A["1. Upload<br/>requests · records · correspondence"] --> B["2. Review files<br/>extraction · OCR · coverage"]
+    B --> C{"Usable source<br/>evidence?"}
+    C -- "Review exclusions" --> B
+    C -- "Ready" --> D["Authorized AI analysis<br/>batch reading + synthesis"]
+    D --> E["Request reconciliation<br/>source-linked discrepancies"]
+    D --> F["Evidence discovery<br/>people · dates · references"]
+    E --> G["3. Read report<br/>executive assessment + gap checklist"]
+    F --> G
+    G --> H["Export Word / PDF<br/>tables · visual timelines · relationship map"]
+    G --> I["Evidence ledger<br/>citations · coverage · retained drafts"]
+    G -. "Targeted supplemental request" .-> A
+    classDef upload fill:#e2eef2,stroke:#205d62,color:#20334c
+    classDef analyze fill:#fff0cf,stroke:#a56b19,color:#20334c
+    classDef output fill:#ddefe8,stroke:#205d62,color:#20334c
+    class A,B,C upload
+    class D,E,F analyze
+    class G,H,I output
 ```
 
-## Investigative capabilities
+### Guided workflow in practice
 
-- **Upload requests, productions & correspondence:** Original and supplemental requests, produced records, agency responses and related correspondence.
-- **Validate, extract & OCR:** Validate files; extract native text and structured data; OCR scanned PDFs; flag extraction failures.
-- **Classify records & label contents:** Identify document type, headings, key contents, parties, dates and reference identifiers; index source evidence.
-- **Analyze request scope & production coverage:** Identify request items, requested date ranges and record categories; inventory potentially responsive records and agency statements.
-- **Cross-reference requests against productions:** Screen each request for related records, apparent partial coverage, no responsive record identified, and unresolved dispositions.
-- **Identify gaps, inconsistencies & potential missing records:** Flag missing pages or execution details, earlier versions, conflicting dates or amounts, and references suggesting additional records may exist.
-- **Recommend supplemental requests:** Group investigative leads, prioritize follow-ups and draft proposed request language with supporting citations.
-- **Verify evidence & draft investigative report:** Compile executive summary, inventory, request-by-request assessment, discrepancies, follow-ups, source citations and limitations for human review.
-- **Reassess supplemental productions:** Compare cumulative snapshots where available; identify new evidence and unresolved requests without automatically closing them.
+1. Add requests, productions and correspondence once.
+2. Review extracted files, extraction gaps and estimated workflow calls. Live external AI requires authorized access and explicit consent.
+3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report.
 
-These are rule-based screening capabilities, not definitive legal determinations. Request matching depends on recognizable request structure, identifiers and headings. No match is not proof of nonproduction; apparent gaps are not proof of withholding. Cumulative comparison requires categorized case snapshots. Original-source visual highlighting is not available.
+Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to explore eight fictional records, six request items, an invoice discrepancy, possible contract-term and signature gaps, a referenced payment voucher, and follow-up correspondence. The demo is curated, not a live model response.
 
-### Louisiana Public Records Law screening
+## Report and investigative features
 
-Analyze whether the custodian complied with Louisiana public records statutes. Results are preliminary and require independent legal verification.
+- **Substantive factual assessment:** source-grounded narrative, competing explanations and specific follow-up questions.
+- **Request-by-request reconciliation:** editable tables and a prioritized gap checklist. Distinguish no requested record identified, reference only, incomplete documents, partial answers and issues requiring verification.
+- **Evidence discovery:** people and roles, dates, missing fields and attachments, references, contract term leads and other potentially relevant discrepancies. AI guidance calls for open-ended investigation beyond predefined rules.
+- **Two chronologies:** underlying events and public records request/production history, with source locators and uncertain dates retained.
+- **Visual analysis:** color-coded gap chart, dated visual timelines and shared-identifier relationship map. Links are candidate connections, not findings of causation.
+- **Evidence coverage and citations:** report missing or excluded files/pages and selected-evidence omissions; test explicit source-locator existence. The JSON ledger retains the full model drafts and supporting diagnostics.
+- **Optional statutory issue spotting:** Louisiana public records law screening and conditional timing calculations, requiring independent legal review. No automated legal determination.
 
-## Technology stack
+For report design principles, see [REPORT_DESIGN.md](REPORT_DESIGN.md).
+
+## Architecture and validation
 
 | Layer | Technology |
 | --- | --- |
-| Application | Python, browser-based interface |
+| Application | Python; guided browser UI and advanced workbench |
 | Extraction | PyMuPDF, Tesseract, pytesseract, Pillow, python-docx, openpyxl |
-| Evidence storage | SQLite |
+| Evidence storage | SQLite and structured JSON ledger |
+| Analysis | Bounded Dify workflows; rule-based screening; cross-batch reconciliation |
+| Report exports | Editable Word, PDF, Markdown |
 | Deployment | Docker, Render |
+| Verification | Offline synthetic fixtures, integration tests, browser tests and Docker smoke checks |
 
-## Try the application
+View [release test checklist](RELEASE_TEST.md), [hybrid validation history](HYBRID_VALIDATION.md) and [benchmark results](BENCHMARKS.md). The [offline report preview](demo/report_preview.py) exercises report formatting with fictional records and a curated response; it does not invoke external AI.
 
-Open the live application, acknowledge the experimental-use notice, upload a small set of public, non-sensitive records, and run an investigation. Review findings against original sources and download available reports before leaving.
+## Limitations and responsible use
 
-## Evaluation and limitations
+Use only public, non-sensitive records in the hosted alpha. Do not upload confidential, privileged, sealed or sensitive personal information. OCR, handwriting, visual redactions, signature fields and unfamiliar layouts may require original-page review. Classification, relevance and model analysis are experimental. Larger productions may exceed a single synthesis context; the service discloses coverage and selection limitations. The 500-document native-text ingestion benchmark succeeded, but realistic large-production model accuracy and hosted performance remain unverified.
 
-Development uses synthetic records and controlled benchmarks. The hosted alpha accepts public, non-sensitive records; never upload confidential, privileged, sealed or sensitive personal information. OCR and unfamiliar layouts can cause missed findings. The hybrid development branch can continue with usable extracted evidence and a separate coverage appendix even if extraction is incomplete; the deployed application may not yet include these changes. The 500-document native-text synthetic benchmark succeeded, but realistic large-production AI accuracy and hosted performance remain unverified. The hosted service uses temporary workspaces and allows one active analysis at a time.
-
-ProRec does not certify request fulfillment, legal compliance, bank settlement or wrongdoing. It is not legal advice. Independent human verification is required.
-
-For a controlled deployment and synthetic test, see [Release test checklist](RELEASE_TEST.md) and [hybrid validation history](HYBRID_VALIDATION.md).
+No match is not proof of nonproduction; a reference is not a produced primary record. An invoice is not evidence of settlement. ProRec does not certify fulfillment, statutory compliance or wrongdoing. Independent source and legal verification is required.
 
 No open-source license has been selected.
