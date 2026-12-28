@@ -20,8 +20,25 @@ def report_text(ledger):
                       f"Selected {cov.get('selected_units','unknown')} of {cov.get('total_units','unknown')} production evidence units.",
                       "Omitted evidence may be responsive. Do not rely on global absence or fulfillment conclusions.",""])
     if not isinstance(draft,str) or not draft.strip():
+        draft=ledger.get("fallback_report")
+    if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
     lines.extend([draft,"","EVIDENCE COVERAGE"])
+    coverage=ledger.get("report_coverage")
+    if coverage:
+        lines.extend([coverage["scope_note"],
+                      f"Files not considered: {coverage['not_considered_files']}; partial or flagged files: {coverage['partial_or_flagged_files']}",
+                      "EXCLUDED FILES, PAGES AND REVIEW FLAGS"])
+        for row in coverage["documents"]:
+            if row["status"]=="EXTRACTED TEXT INCLUDED IN COMPLETED AI BATCHES" and not row["not_in_final_selected_original_evidence"]:
+                continue
+            lines.append(row["file"]+" | "+row["status"])
+            if row["reason_if_not_considered"]:lines.append(row["reason_if_not_considered"])
+            if row["excluded_or_unprocessed_locators"]:lines.append("Excluded or unprocessed: "+", ".join(row["excluded_or_unprocessed_locators"]))
+            for flag in row["review_flags"]:
+                lines.append(f"{flag['locator']} | {flag['reason']} | extracted text included in completed batch: {flag['text_in_completed_batch']}")
+            if row["not_in_final_selected_original_evidence"]:
+                lines.append("Not in final selected original evidence: "+", ".join(row["not_in_final_selected_original_evidence"]))
     m=ledger.get("manifest",{})
     lines.append(f"Planned production units: {m.get('planned_units','unknown')} / {m.get('production_units','unknown')}")
     lines.append(f"All planned batches reported: {ledger.get('all_planned_batches_reported','unknown')}")
