@@ -70,6 +70,8 @@ def evidence_workbook(ledger):
     for title,key in [("Underlying events","underlying_events"),("Records request timeline","records_investigation"),("Other dates","dates_for_review")]:
         add_sheet(title,["Date","Original date text","Event candidate","Source file","Source ID","Locator","Source context","Status"],
             ([r.get("date"),r.get("date_text"),r.get("event"),names.get(r.get("source_id")),r.get("source_id"),r.get("locator"),r.get("context"),r.get("status")] for r in timeline.get(key,[])),[18,21,42,36,30,18,85,48])
+    add_sheet("Visual-page review",["Candidate","Source file","Source ID","Page","Region locator","Observation","Bounding rectangle","Qualification"],
+        ([r["kind"],names.get(r["source_id"]),r["source_id"],r["locator"],r["layout_locator"],r["observation"],r["bbox"],r["qualification"]] for r in (ledger.get("pdf_layout_review") or {}).get("observations",[])),[35,40,30,18,23,75,30,80])
     discovery=ledger.get("discovery_inventory") or {}
     for title,key,field in [("People and roles","people_candidates","name_candidate"),("Discovery leads","signals","kind")]:
         add_sheet(title,["Candidate","Source file","Source ID","Locator","Source excerpt","Qualification"],

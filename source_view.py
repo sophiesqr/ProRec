@@ -4,12 +4,12 @@ No data leaves the session. PDF annotations are made only on an in-memory one-pa
 copy, never on the uploaded original. An exact text-layer match is not a finding
 that a model's interpretation is correct or that a visually obscured passage is visible.
 """
-import base64,re,sqlite3,unicodedata
+import base64,re,sqlite3,unicodedata,json
 from pathlib import Path
 
 MAX_QUOTE=500
 MAX_EXTRACT=24000
-PDF_LOCATOR=re.compile(r"page:([1-9]\d{0,5})(?:/part:[1-9]\d{0,4})?$",re.I)
+PDF_LOCATOR=re.compile(r"page:([1-9]\d{0,5})(?:/part:[1-9]\d{0,4}|/layout)?$",re.I)
 
 def normalized(text):
     return " ".join(unicodedata.normalize("NFC",text).split())
@@ -87,6 +87,12 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
         name,status=doc
         rows=db.execute("SELECT locator,method,status,text FROM units WHERE doc_id=? AND locator=?",(source_id,locator)).fetchall()
         page_match=PDF_LOCATOR.fullmatch(locator)
+        layout_data={}
+        if page_match:
+            metadata=db.execute("SELECT text FROM units WHERE doc_id=? AND locator=? AND method='metadata'",(source_id,"page:"+page_match[1]+"/layout")).fetchone()
+            if metadata:
+                try:layout_data=json.loads(metadata[0])
+                except (ValueError,TypeError):layout_data={"mask_overflow":True}
         if not rows and page_match and "/part:" not in locator:
             # A large page can be split into extracted units; retain actual page identity.
             stem="page:"+page_match[1]+"/part:"
@@ -97,7 +103,7 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
     text="\n".join(row[3] for row in rows if row[2]!="error")
     result={"source_id":source_id,"filename":name,"locator":locator,"document_status":status,
         "units":[{"locator":row[0],"method":row[1],"status":row[2]} for row in rows],
-        "quote":quote,"quote_matches_extracted_text":excerpt_match(text,quote),
+        "quote":quote,"quote_matches_extracted_text":False if locator.endswith("/layout") else excerpt_match(text,quote),
         "scope":"Inspect the original source and surrounding context. A locator or exact-string match does not verify a claim, visibility of obscured text, or legal significance."}
     if path.suffix.lower()==".pdf" and page_match:
         import fitz
@@ -108,12 +114,23 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
             # Copy a single actual page; avoid exposing other pages or modifying the source.
             with fitz.open() as copy:
                 copy.insert_pdf(original,from_page=page_num-1,to_page=page_num-1)
-                page=copy[0];quad_count=0
+                page=copy[0];quad_count=0;region_count=0
+                masks=[fitz.Rect(box) for box in layout_data.get("text_mask_regions",[])]
+                if locator.endswith("/layout"):
+                    for region in layout_data.get("observations",[])[:20]:
+                        try:
+                            box=fitz.Rect(region["bbox"])
+                            if box.is_empty or box.is_infinite:continue
+                            marker=page.add_rect_annot(box)
+                            marker.set_border(width=1.8,dashes=[4,3])
+                            marker.set_colors(stroke=(.88,.39,.04));marker.update(opacity=.95)
+                            region_count+=1
+                        except (ValueError,RuntimeError,KeyError,TypeError):continue
                 native=page.get_text(sort=True) or ""
-                if quote and excerpt_match(native,quote):
+                if quote and not layout_data.get("mask_overflow") and excerpt_match(native,quote):
                     # PyMuPDF search is not a semantic match. Require a case-sensitive
                     # normalized text-layer match before adding any highlight.
-                    rects=verified_highlight_rectangles(page,quote)
+                    rects=[r for r in verified_highlight_rectangles(page,quote) if not any(r.intersects(mask) for mask in masks)]
                     if 0<len(rects)<=100:
                         annot=page.add_highlight_annot(rects)
                         annot.set_colors(stroke=(1.0,.75,.05));annot.update(opacity=.30)
@@ -121,13 +138,13 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
                 scale=min(2,1800/max(page.rect.width,page.rect.height),(2200000/max(1,page.rect.width*page.rect.height))**.5)
                 pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),colorspace=fitz.csRGB,alpha=False,annots=True)
                 png=pix.tobytes("png");ocr_count=0
-                if allow_ocr and quote and not quad_count and result["quote_matches_extracted_text"] and any("ocr" in row[1] for row in rows):
+                if allow_ocr and quote and not quad_count and not masks and not layout_data.get("mask_overflow") and result["quote_matches_extracted_text"] and any("ocr" in row[1] for row in rows):
                     marked,ocr_count=mark_ocr_image(pix,quote)
                     if marked is not None:png=marked
                 result.update(kind="pdf_page",page=page_num,page_count=len(original),
                               image_base64=base64.b64encode(png).decode("ascii"),
-                              highlight_count=quad_count or ocr_count,highlight_method="native" if quad_count else "ocr" if ocr_count else None,
-                              highlight_status=("Exact native PDF text-layer match; yellow overlay on a temporary copy. Inspect the page visually." if quad_count else "Exact OCR word-sequence candidate on the rendered page; OCR may misread text, verify visually." if ocr_count else "Exact quote not visually located; showing the cited page without a highlight." if quote else "Citation navigates to the original page. Enter exact text to locate it; paraphrases have no guaranteed highlight."))
+                              highlight_count=quad_count or ocr_count,visual_marker_count=region_count,highlight_method="native" if quad_count else "ocr" if ocr_count else None,
+                              highlight_status=(f"{region_count} orange outlines mark machine-suggested layout review regions; verify the visible original page. " if region_count else "")+("Exact native PDF text-layer match; yellow overlay on a temporary copy. Inspect the page visually." if quad_count else "Exact OCR word-sequence candidate on the rendered page; OCR may misread text, verify visually." if ocr_count else "Exact quote not visually located; showing the cited page without a highlight." if quote else "Citation navigates to the original page. Enter exact text to locate it; paraphrases have no guaranteed highlight."))
                 # Do not return an entire native PDF text layer; it may contain visually
                 # obscured/redacted content. The rendered image is the original visual page.
                 return result

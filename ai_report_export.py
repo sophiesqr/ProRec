@@ -89,6 +89,16 @@ def report_text(ledger):
         lines.append("## Request-status consistency review")
         for finding in consistency:lines.append(f"Request {finding['request_item']}: {finding['reason']}")
         lines.append("Original model status and reconciliation row are preserved in the JSON ledger.")
+    visual=ledger.get("pdf_layout_review") or {}
+    if visual.get("observations"):
+        observations=visual["observations"];lines.extend(["## Visual-page review candidates",visual["scope"],
+            f"{len(observations)} candidate regions. These observations were generated locally from PDF layout, not quoted by the AI.",
+            "| Candidate | Original source page | Observation | Qualification |","|---|---|---|---|"])
+        for row in observations[:(20 if focused else 100)]:
+            values=[row["kind"],row["source_id"]+", "+row["layout_locator"],row["observation"],row["qualification"]]
+            lines.append("| "+" | ".join(str(x).replace("|",r"\|").replace("\n"," ") for x in values)+" |")
+        if len(observations)>(20 if focused else 100):lines.append("Additional candidate regions are retained in the evidence workbook and ledger.")
+        if visual.get("additional_candidates"):lines.append(f"{visual['additional_candidates']} further shape candidates exceeded the per-page review cap; inspect original pages.")
     discovery=ledger.get("discovery_inventory") or {}
     if discovery.get("signals") or discovery.get("people_candidates"):
         lines.extend(["## Additional evidence discovery leads",discovery["scope"]])

@@ -488,6 +488,49 @@ class HybridTest(unittest.TestCase):
         result=verify_report_references("[Source: SYN-A | Locator: page:1–page:4]",evidence)
         self.assertEqual(result["unresolved"],1)
         self.assertEqual(result["references"][0]["missing_locators"],["page:4"])
+    def test_visual_layout_leads_and_redaction_safe_text_extraction(self):
+        import fitz,hashlib,ingest
+        from pdf_layout_review import layout_review_from_db
+        from source_view import inspect_source
+        from dify_backend import packet
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);records=root/"records";records.mkdir();p=records/"fictional_contract.pdf"
+            with fitz.open() as doc:
+                page=doc.new_page(width=612,height=792)
+                page.insert_text((60,70),"Visible fictional contract terms for a maintenance agreement.")
+                page.insert_text((72,150),"FICTIONAL CONCEALED SAMPLE")
+                page.draw_rect(fitz.Rect(70,132,275,154),color=None,fill=(0,0,0))
+                page.insert_text((72,290),"Signature:",fontsize=12)
+                page.draw_line((72,275),(240,275),width=1)
+                page.add_redact_annot(fitz.Rect(75,320,180,340))
+                page.draw_rect(fitz.Rect(60,390,270,413),color=None,fill=(0,0,0))
+                page.insert_text((72,407),"VISIBLE WHITE TABLE HEADER",color=(1,1,1),fontsize=11)
+                doc.save(p)
+            (records/"request.txt").write_text("Fictional public request for the contract.")
+            digest=hashlib.sha256(p.read_bytes()).hexdigest()
+            with ingest.connect(root/"index.sqlite") as db:
+                ingest.ingest(db,records,False,"eng")
+                ids=dict(db.execute("SELECT path,id FROM documents"))
+                metadata=db.execute("SELECT text FROM units WHERE locator='page:1/layout'").fetchone()[0]
+                self.assertNotIn("CONCEALED",metadata)
+            pplan=plan(root/"index.sqlite",[ids["request.txt"]],[ids["fictional_contract.pdf"]])
+            original_packet=packet([e for batch in pplan["batches"] for e in batch])
+            self.assertIn(b"Visible fictional contract terms",original_packet)
+            self.assertIn(b"VISIBLE WHITE TABLE HEADER",original_packet)
+            self.assertNotIn(b"FICTIONAL CONCEALED SAMPLE",original_packet)
+            self.assertNotIn(b"Machine-generated PDF layout leads",original_packet)
+            self.assertTrue(any(x["status"]=="review" for x in pplan["manifest"]["extraction_issues"]))
+            review=layout_review_from_db(root/"index.sqlite",pplan["manifest"]["documents"])
+            kinds={r["kind"] for r in review["observations"]}
+            self.assertTrue({"dark rectangular region","apparent signature line needing review","redaction annotation"}<=kinds)
+            image=inspect_source(root/"index.sqlite",records,ids["fictional_contract.pdf"],"page:1/layout")
+            self.assertEqual(image["kind"],"pdf_page")
+            self.assertGreaterEqual(image["visual_marker_count"],3)
+            self.assertIn("machine-suggested",image["highlight_status"])
+            denied=inspect_source(root/"index.sqlite",records,ids["fictional_contract.pdf"],"page:1","FICTIONAL CONCEALED SAMPLE")
+            self.assertEqual(denied["highlight_count"],0);self.assertFalse(denied["quote_matches_extracted_text"])
+            self.assertNotIn("text",denied)
+            self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),digest)
     def test_source_view_opens_exact_pdf_page_and_only_verified_highlight(self):
         import hashlib,fitz
         from source_view import inspect_source

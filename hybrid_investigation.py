@@ -129,6 +129,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger["production_gap_review"]=production_gaps(primary_draft,limited=not bool(ledger["global_report_candidate"]) or not ledger["strict_extraction_coverage_gate"])
     from evidence_relationships import relationships
     ledger["evidence_relationships"]=relationships(p["requests"],[e for b in original_batches for e in b])
+    from pdf_layout_review import layout_review_from_db
+    ledger["pdf_layout_review"]=layout_review_from_db(db_path,ledger["manifest"]["documents"])
     from discovery_inventory import discover
     ledger["discovery_inventory"]=discover([e for b in original_batches for e in b])
     from event_timelines import timelines

@@ -45,6 +45,7 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=No
             FROM units u JOIN documents d ON d.id=u.doc_id
             WHERE d.present=1 AND (u.status NOT IN ('ok','complete') OR u.method='metadata'
                 OR length(trim(coalesce(u.text,'')))=0 OR d.status NOT IN ('complete','review','partial'))
+            AND NOT (u.method='metadata' AND u.locator LIKE 'page:%/layout' AND u.status='ok')
             ORDER BY d.path,u.id""").fetchall()
     eligible_keys={(i,loc) for i,_,loc,_ in rows}
     extraction_issues=[{"id":i,"locator":loc,"method":method,"status":status,"empty_text":bool(empty),"included_text":(i,loc) in eligible_keys}

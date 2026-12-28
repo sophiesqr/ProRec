@@ -27,7 +27,7 @@ def display_ledger(ledger):
     # report already intended for human reading, with supporting visible panels.
     fields=("manifest","global_status","status_consistency_review","production_gap_review","event_timelines",
             "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review",
-            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope")
+            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope","pdf_layout_review")
     view={k:ledger[k] for k in fields if k in ledger}
     raw=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("fallback_report") or ""
     raw=calibrated_draft(raw)
@@ -58,6 +58,8 @@ def display_ledger(ledger):
         r=view["evidence_relationships"];view["evidence_relationships"]=dict(r,groups=[dict(g,records=[dict(n,locators=n["locators"][:4]) for n in g["records"][:6]],requests=[]) for g in r.get("groups",[])[:25]])
     if "temporal_obligations_screen" in view:
         r=view["temporal_obligations_screen"];view["temporal_obligations_screen"]=dict(r,findings=[dict(x,renewal_candidates=[],automatic_renewal_language=[]) for x in r.get("findings",[])[:100]])
+    if "pdf_layout_review" in view:
+        d=view["pdf_layout_review"];view["pdf_layout_review"]=dict(d,observations=d.get("observations",[])[:100])
     if "revision_review" in view:
         r=view["revision_review"];view["revision_review"]=dict(r,parent_id="prior-revision",changes=r.get("changes",[])[:30])
     manifest=view.get("manifest",{})
@@ -85,6 +87,7 @@ def references(view):
     for group in (view.get("evidence_relationships") or {}).get("groups",[])[:25]:
         for record in group["records"][:6]:
             for loc in record["locators"][:4]:add(record["source_id"],loc)
+    for row in (view.get("pdf_layout_review") or {}).get("observations",[])[:100]:add(row["source_id"],row["layout_locator"])
     for key in ("signals","people_candidates"):
         for row in (view.get("discovery_inventory") or {}).get(key,[])[:200]:add(row["source_id"],row["locator"],row.get("quote",""))
     for finding in (view.get("temporal_obligations_screen") or {}).get("findings",[]):

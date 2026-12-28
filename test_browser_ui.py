@@ -4,7 +4,32 @@ from playwright.sync_api import sync_playwright,expect
 from prorec_cloud import AI_PREPARATION
 
 class BrowserUI(unittest.TestCase):
-    def test_selection_and_preview(self):
+    def test_full_served_workbench_ai_controls_stay_inside_main_column(self):
+        import threading,shutil
+        from unittest.mock import patch
+        import prorec_cloud as cloud
+        server=cloud.ThreadingHTTPServer(("127.0.0.1",0),cloud.Gateway)
+        host=f"127.0.0.1:{server.server_port}"
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:
+            with patch.object(cloud,"HOST",host),patch.object(cloud,"ORIGIN","http://"+host),sync_playwright() as p:
+                browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+                page=browser.new_page(viewport={"width":1280,"height":850})
+                page.goto("http://"+host+"/")
+                expect(page.locator("main #ai-preparation")).to_have_count(1)
+                expect(page.get_by_role("link",name="Open guided ProRec")).to_be_visible()
+                position=page.locator("#ai-preparation").evaluate("(e)=>({width:e.getBoundingClientRect().width,left:e.getBoundingClientRect().left,main:e.closest('main').getBoundingClientRect().left})")
+                self.assertGreater(position["width"],600)
+                self.assertGreaterEqual(position["left"],position["main"])
+                page.get_by_role("button",name="Refresh investigations").click()
+                expect(page.locator("#ai-job option")).to_have_count(1)
+                browser.close()
+        finally:
+            server.shutdown();server.server_close();thread.join(timeout=5)
+            for session in list(cloud.sessions.values()):shutil.rmtree(session["workspace"].root,ignore_errors=True)
+            cloud.sessions.clear()
+
+
         with sync_playwright() as p:
             browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
             page=browser.new_page()
@@ -312,10 +337,14 @@ class BrowserUI(unittest.TestCase):
                 elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":True,"within_batch_call_limit":True,"maximum_planned_workflow_calls":1})
                 elif path=="/ai/execute":executions.append(route.request.post_data_json);route.fulfill(status=202,json={"state":"running"})
                 elif path=="/ai/status":route.fulfill(json={"state":"complete"})
-                elif path=="/ai/source":route.fulfill(json={"kind":"extracted_unit","text":"Synthetic exact source text","quote_matches_extracted_text":True,"highlight_status":"Source available"})
+                elif path=="/ai/source":
+                    if route.request.post_data_json["locator"].endswith("/layout"):
+                        route.fulfill(json={"kind":"pdf_page","page":1,"image_base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/i2sAAAAASUVORK5CYII=","highlight_status":"Orange layout candidate marker"})
+                    else:route.fulfill(json={"kind":"extracted_unit","text":"Synthetic exact source text","quote_matches_extracted_text":True,"highlight_status":"Source available"})
                 elif path=="/ai/result":route.fulfill(json={"global_report_candidate":"## Executive Summary\nSynthetic guided finding [Source: SYN-P | Locator: line:1]\n| Item | Status |\n|---|---|\n| CN-100 | Review |",
                     "global_status":"SINGLE BATCH DRAFT","manifest":{"documents":[{"id":"SYN-P","path":"production.txt"}]},
                     "report_coverage":{"not_considered_files":0,"partial_or_flagged_files":0},
+                    "pdf_layout_review":{"scope":"Machine candidates only","observations":[{"kind":"Apparent signature line","source_id":"SYN-P","locator":"page:1","layout_locator":"page:1/layout","observation":"Signing line has no extractable text.","qualification":"Inspect handwriting or image."}]},
                     "production_gap_review":{"scope":"Fictional verification required","groups":[{"level":"missing","title":"Requested records not identified","items":[{"item":"3","requested":"Voucher","gap":"No voucher identified","question":"Verify original","citations":"SYN-P, line:1"}]}]},
                     "event_timelines":{"scope":"Fictional chronology","underlying_events":[{"date":"2026-01-01","event":"Contract","context":"Source context","source_id":"SYN-P","locator":"line:1"}]},"evidence_relationships":{"scope":"Candidate links only","groups":[{"identifier":"cn-100","records":[{"source_id":"SYN-P","locators":["line:1"]},{"source_id":"SYN-X","locators":["line:3"]}]}]}})
                 else:route.abort()
@@ -360,6 +389,11 @@ class BrowserUI(unittest.TestCase):
             page.get_by_text("Evidence relationship map (1 shared identifiers)",exact=True).click()
             expect(page.locator("#details .relationship")).to_contain_text("CN-100")
             expect(page.locator("#details .relationship")).to_contain_text("production.txt")
+            expect(page.locator("#details")).to_contain_text("Visual-page review candidates (1)")
+            page.get_by_role("button",name="production.txt · page:1 (view marked regions)",exact=True).click()
+            expect(page.locator("#prorec-source-dialog .source-image")).to_be_visible()
+            expect(page.locator("#prorec-source-dialog")).to_contain_text("Orange layout candidate marker")
+            page.get_by_role("button",name="Close source").click()
             expect(page.locator("#report table")).to_have_count(1)
             expect(page.locator("#word")).to_be_enabled()
             expect(page.locator("#xlsx")).to_be_enabled()

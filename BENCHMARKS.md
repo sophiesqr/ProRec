@@ -51,3 +51,7 @@ GitHub Actions [run 52351407305](https://github.com/sophiesqr/ProRec/actions/run
 | 500 | 1500 | 2.400 / 2.312 / 2.340 | 0.652 | 1.289 | 1500/1500 | 5 |
 
 500-document corpus approximately 1.11 MB. All 1497 production units planned; targeted synthesis selection included 321 and omitted 1176. Selection is not exhaustive, and no global absence or fulfillment claim is supported by retrieval alone. Peak reported self RSS 88080 KiB and child RSS 87228 KiB across the run; these are separate high-water marks, not combined memory. These results are not a benchmark of full investigations, OCR, AI accuracy, Render, browser uploads, or report export. Formal production release protocol remains incomplete.
+
+## Native PDF visual-layout holdout (fictional, offline)
+
+Run `python benchmark_layout_review.py`. The 100-page controlled fixture contains 20 apparently empty signing lines, 20 typed-signature examples, 20 opaque rectangles over dummy text, 20 visible white-on-dark table headers, and 20 ordinary pages. Local results: 20 signing-line leads, 40 dark-region candidates (including ordinary design), all 20 visible headers preserved and all dummy concealed strings excluded from extracted text. The result is not a real-world precision, OCR, or model-quality benchmark; layout candidates require visual verification.

@@ -34,6 +34,42 @@ def pdf_units(p, enable_ocr, lang):
         if doc.needs_pass: raise ValueError('Password-protected PDF')
         for i,page in enumerate(doc,1):
             loc=f'page:{i}'
+            layout={}
+            try:
+                from pdf_layout_review import pdf_layout_signals
+                layout=pdf_layout_signals(page)
+                if layout.get("observations"):
+                    # Typed local machine metadata, not source quotation or AI evidence.
+                    # Mask geometry is retained separately to prevent later text-search
+                    # highlights through possible redactions. It contains no text.
+                    encoded=json.dumps(layout,ensure_ascii=False,separators=(",",":"))
+                    while len(encoded)>11000 and layout["observations"]:
+                        layout["observations"].pop();layout["additional_candidates"]+=1
+                        encoded=json.dumps(layout,ensure_ascii=False,separators=(",",":"))
+                    yield loc+"/layout","metadata","ok",encoded
+            except (ValueError,RuntimeError,MemoryError):
+                pass
+            if layout.get("masking_required"):
+                if layout.get("mask_overflow"):
+                    yield loc,"masked-visible-extraction","review",""
+                    continue
+                # Known potential obscuration zones must not be exposed through the
+                # original native text layer, even where the visual appearance is ambiguous.
+                try:
+                    from pdf_layout_review import safe_masked_copy
+                    with safe_masked_copy(doc,i-1,layout["text_mask_regions"]) as sanitized:
+                        visible=sanitized[0];safe=visible.get_text(sort=True) or ""
+                        if enable_ocr and (visible.get_images(full=True) or len(safe.strip())<40):
+                            try:
+                                scale=min(2,1800/max(visible.rect.width,visible.rect.height))
+                                pix=visible.get_pixmap(matrix=fitz.Matrix(scale,scale),colorspace=fitz.csRGB,alpha=False)
+                                read=ocr(Image.frombytes("RGB",(pix.width,pix.height),pix.samples),lang)
+                                if read.strip()!=safe.strip():safe=(safe+"\n[Visible-page OCR reading]\n"+read).strip()
+                            except Exception:pass
+                        yield loc,"masked-visible-extraction","review",safe
+                except Exception:
+                    yield loc,"masked-visible-extraction","review",""
+                continue
             try:
                 native=page.get_text(sort=True) or ''
                 # Low text and image-bearing pages are not automatically presumed complete.
@@ -97,7 +133,7 @@ def units(p, enable_ocr, lang):
                 except Exception as e: yield f'image:{i}','error','error',str(e)[:1000]
 
 def ingest(db,root,enable_ocr,lang):
-    profile=f'v2|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
+    profile=f'v2-layout-v2|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
     old=db.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     if old and old[0]!=str(root): raise ValueError('Database belongs to a different input folder; use a separate database per matter.')
     with db:
