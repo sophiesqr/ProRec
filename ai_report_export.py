@@ -50,6 +50,13 @@ def report_text(ledger):
     lines.append("Source inventory (identifier | file | role | extraction status)")
     for d in m.get("documents",[]):
         lines.append(" | ".join(str(d.get(k,"")) for k in ("id","path","role","status")))
+    links=[p for p in limited.get("selection_provenance",[]) if p.get("linked_from")]
+    if links:
+        lines.extend(["","CANDIDATE RELATIONSHIPS IN TARGETED SYNTHESIS",
+                      "Shared identifiers are retrieval leads, not verified factual relationships."])
+        for link in links:
+            source,parent=link["source"],link["linked_from"]
+            lines.append(f"{parent['source_id']} | {parent['locator']} -> {source['source_id']} | {source['locator']} | shared identifier: {link['shared_identifier']} | hop {link['hops']}")
     lines.extend(["","CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION"])
     if review:
         lines.append(f"{review.get('status','unknown')}; citations: {review.get('count','unknown')}; unresolved: {review.get('unresolved','unknown')}")

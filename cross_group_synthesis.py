@@ -34,4 +34,5 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
     return {"status":"LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS","coverage":coverage,
             "report":result["report"],"citation_review":verify_report_references(result["report"],list(requests)+chosen),
             "selected_sources":[{"source_id":e.source_id,"locator":e.locator} for e in chosen],
+            "selection_provenance":selection["selection_provenance"],
             "run_id":result.get("run_id")}

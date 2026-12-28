@@ -81,6 +81,51 @@ class HybridTest(unittest.TestCase):
         self.assertIn(balanced[2],result["evidence"])
         self.assertEqual(result["manifest"]["request_units_with_selected_candidates"],2)
         self.assertFalse(result["manifest"]["exhaustive"])
+    def test_multi_hop_payment_chain_and_bounded_scope(self):
+        from dify_backend import Evidence, packet
+        from targeted_evidence import retrieve
+        from cross_group_synthesis import synthesize_selected
+        from unittest.mock import Mock
+        # Fictional request, amendment, invoice and payment distributed across distinct batches.
+        req=[Evidence("SYN-REQUEST","page:1","Provide executed contract CN-100.")]
+        e=[Evidence("SYN-CONTRACT","page:2","Executed contract CN-100 authorizes amendment AD-200; original amount 1200."),
+           Evidence("SYN-AMENDMENT","page:4","AD-200 modifies authorization; invoice INV-300; amended amount 1700."),
+           Evidence("SYN-INVOICE","page:6","INV-300 bills 1800; payment voucher PV-400."),
+           Evidence("SYN-PAYMENT","page:3","PV-400 transmits 1800; treasury posting TX-500."),
+           Evidence("SYN-TREASURY","page:1","TX-500 records bank clearing."),
+           Evidence("SYN-DISTRACTOR","page:1","Unrelated contract CN-999 for 600.")]
+        result=retrieve(req[0].text,e,budget=2000)
+        self.assertTrue(all(item in result["evidence"] for item in e[:4]))
+        self.assertNotIn(e[4],result["evidence"])
+        self.assertEqual(result["manifest"]["deepest_selected_link"],3)
+        provenance={p["source"]["source_id"]:p for p in result["selection_provenance"]}
+        for current,parent,identifier,depth in [(1,0,"ad-200",1),(2,1,"inv-300",2),(3,2,"pv-400",3)]:
+            self.assertEqual(provenance[e[current].source_id]["linked_from"]["source_id"],e[parent].source_id)
+            self.assertEqual(provenance[e[current].source_id]["shared_identifier"],identifier)
+            self.assertEqual(provenance[e[current].source_id]["hops"],depth)
+        # A constrained packet may omit a complete chain rather than invent an unsupported match.
+        big=[Evidence(x.source_id,x.locator,x.text+" filler "*50) for x in e]
+        budget=len(packet([big[0],big[1]]))
+        small=retrieve(req[0].text,big,budget=max(1000,budget))
+        self.assertLess(len(small["evidence"]),len(big))
+        self.assertFalse(small["manifest"]["exhaustive"])
+        for p in small["selection_provenance"]:
+            if p["linked_from"]:
+                self.assertIn(p["linked_from"]["source_id"],[x.source_id for x in small["evidence"]])
+        # Simulated synthesis cites the chain; an omitted original source is not validated.
+        batches=[[x] for x in e]
+        groups={"all_groups_reported":True,"groups":[{"group":i,"status":"succeeded","result":{"report":"Synthetic group draft"}} for i in range(1,7)]}
+        factory=Mock()
+        factory.return_value.synthesize.return_value={"report":"Payment exceeded amended authorization by 100. [Source: SYN-AMENDMENT | Locator: page:4] [Source: SYN-PAYMENT | Locator: page:3] [Source: SYN-TREASURY | Locator: page:1]"}
+        draft=synthesize_selected(req,batches,groups,authorized=True,client_factory=factory,budget=2000)
+        self.assertEqual(draft["citation_review"]["unresolved"],1)
+        self.assertEqual(draft["citation_review"]["references"][-1]["status"],"REVIEW REQUIRED")
+        self.assertIn("NOT GLOBAL FINDINGS",draft["status"])
+        self.assertEqual(draft["selection_provenance"],result["selection_provenance"])
+        from ai_report_export import report_text
+        exported=report_text({"limited_cross_group_draft":draft})
+        for expected in ("CANDIDATE RELATIONSHIPS","SYN-INVOICE | page:6 -> SYN-PAYMENT | page:3","shared identifier: pv-400 | hop 3","REVIEW REQUIRED"):
+            self.assertIn(expected,exported)
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence
