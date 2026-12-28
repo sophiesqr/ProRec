@@ -55,3 +55,11 @@ GitHub Actions [run 52351407305](https://github.com/sophiesqr/ProRec/actions/run
 ## Native PDF visual-layout holdout (fictional, offline)
 
 Run `python benchmark_layout_review.py`. The 100-page controlled fixture contains 20 apparently empty signing lines, 20 typed-signature examples, 20 opaque rectangles over dummy text, 20 visible white-on-dark table headers, and 20 ordinary pages. Local results: 20 signing-line leads, 40 dark-region candidates (including ordinary design), all 20 visible headers preserved and all dummy concealed strings excluded from extracted text. The result is not a real-world precision, OCR, or model-quality benchmark; layout candidates require visual verification.
+
+## Mixed-format investigative holdout — 22 fictional files
+
+Run `python benchmark_mixed_investigation.py` (requires Tesseract English and Python dependencies). `--output NEW_FOLDER` saves the fictional upload corpus under `records/` and a separate 12-item reviewer rubric outside that folder. Never include the rubric in a model's source packet. The release Docker smoke workflow runs the offline assertions.
+
+The fixture contains one request, agency correspondence, contracts and amendment, invoices, an XLSX payment ledger, CSV reversal confirmation, an inspection, redaction/attachment leads, a draft renewal, unrelated auto-renewing contract, an image-only PDF, an ambiguous date, and one deliberately unreadable PDF. The gold rubric distinguishes reversed duplicate payment from net expenditure, draft renewal from execution, and unresolved record search from withholding. It scores a separately run AI draft only by independent review of the actual cited originals (maximum 24 points, with critical errors separately reported).
+
+Local offline check: 22 files accounted for; 21 with usable text (16 complete, 5 review), 1 failed; 57 usable production units, 1 OCR unit; 15 underlying date candidates, 5 public-records process dates and 7 other dates for review; 6 text discovery signals and 8 shared identifier groups. Assertions verified scan date/identifier, ambiguity disclosure, process dates, several gap leads, renewal candidates and exact excerpts. No model was called, no AI substantive findings scored, and no inference is made about real-world accuracy or throughput.

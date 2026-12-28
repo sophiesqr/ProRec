@@ -12,7 +12,7 @@ PATTERNS=[
   "Wording or marker suggests potential redaction; check original page and any stated legal basis. Negation or unrelated references may occur."),
  ("blank labeled field", re.compile(r"(?im)^\s*(?:date|effective date|amount|address|approval|authorization|invoice number|contract number)\s*:\s*(?:_{2,}|\[blank\]|<blank>|not entered|missing|N/A)?\s*$"),
   "Potential incomplete labeled field; check next line, original layout, attachments and applicability."),
- ("related record reference", re.compile(r"\b(?:see|refer(?:s|red|ence)?\s+to|pursuant to|per|attached|attachment|enclosed|incorporated by reference)\s+(?:the\s+)?(?:[A-Za-z0-9-]+\s+){0,3}(?:contract|agreement|amendment|invoice|voucher|purchase order|schedule|exhibit|attachment|appendix|report|record|letter|memorandum|register|certificate)\b",re.I),
+ ("related record reference", re.compile(r"\b(?:see|refer(?:s|red|ence)?\s+to|pursuant to|per|attached|attachment|enclosed|incorporated by reference)\s+(?:the\s+)?(?:[A-Za-z0-9-]+\s+){0,3}(?:contracts?|agreements?|amendments?|invoices?|vouchers?|purchase orders?|schedules?|exhibits?|attachments?|appendix|appendices|reports?|records?|letters?|memorand(?:um|a)|registers?|certificates?|photographs?|photos?|images?|logs?|minutes|notes?|emails?|correspondence|forms?|receipts?|worksheets?|statements?)\b",re.I),
   "Possible additional record or attachment. A reference is not the record itself; review any identified candidate and the request scope."),
 ]
 PERSON=re.compile(r"(?im:^\s*(?:name|signed by|prepared by|approved by|authorized by|custodian|request(?:er|or)|employee|director|manager|officer|witness|contact person)\s*:\s*)([A-Z][a-z][A-Za-z.'’-]*(?:\s+[A-Z][a-z][A-Za-z.'’-]*){1,3})")

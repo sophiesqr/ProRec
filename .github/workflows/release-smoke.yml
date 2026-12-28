@@ -15,6 +15,8 @@ jobs:
       - name: Start release container without AI credentials
         run: docker run -d --name prorec-release-smoke -e RENDER_EXTERNAL_HOSTNAME=prorec-release.invalid -e PROREC_AI_RUN_ALLOWANCE=0 -p 127.0.0.1:18080:10000 prorec-release:smoke
       - run: python release_smoke.py
+      - name: Verify mixed-format extraction in release container
+        run: docker exec prorec-release-smoke python benchmark_mixed_investigation.py
       - name: Capture logs and stop container
         if: always()
         run: |
