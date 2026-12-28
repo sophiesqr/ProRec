@@ -13,6 +13,9 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+os.environ["OMP_THREAD_LIMIT"] = "1"
+os.environ["OMP_NUM_THREADS"] = "1"
+
 import prorec_app_v393 as prorec
 
 ROOT = Path(__file__).resolve().parent
@@ -38,7 +41,7 @@ All findings must be independently verified against original records.
 ProRec does not provide legal advice or establish legal violations.</p>
 <p>Upload only public, non-sensitive records. Do not upload confidential,
 privileged, sealed, or sensitive personal information.</p>
-<p>Workspaces expire after 15 minutes of inactivity when no analysis is running. Download your reports before leaving.</p>
+<p>Cloud PDF OCR uses reduced raster resolution to limit memory use; small print may require manual verification. Workspaces expire after 15 minutes of inactivity when no analysis is running. Download your reports before leaving.</p>
 </div>
 """
 
@@ -61,6 +64,7 @@ def cloud_ui(page):
         "Synthetic testing only": "Experimental software - independent verification required",
         "synthetic testing only": "experimental software - independent verification required",
         "V3.7.6 alpha · synthetic records": "V3.9.3 Public Alpha",
+        "check the launcher Terminal": "check Render service logs; a restart may require reuploading records",
         "Local • No model calls": "Cloud • No model calls",
         "LEXAUDIT · LOCAL DEVELOPMENT": "PROREC · PUBLIC ALPHA",
     }
@@ -81,6 +85,17 @@ class CloudWorkspace(prorec.base.Workspace):
             target = self.root / source.name
             if not target.exists():
                 shutil.copy2(source, target)
+
+        # Cloud-only raster budget; preserve OCR coverage rules.
+        engine = self.root / "ingest.py"
+        code = engine.read_text(encoding="utf-8")
+        old = "scale=min(2.5,3500/max(page.rect.width,page.rect.height))"
+        new = "scale=min(2.5,2200/max(page.rect.width,page.rect.height),(3000000/(page.rect.width*page.rect.height))**0.5)"
+        if old not in code:
+            raise RuntimeError("Cloud OCR raster configuration needs review.")
+        code = code.replace(old, new)
+        compile(code, str(engine), "exec")
+        engine.write_text(code, encoding="utf-8")
 
     def new(self, mode, confirmed, hypothetical=False, database=None):
         if mode == "database":
