@@ -15,6 +15,14 @@ class HybridTest(unittest.TestCase):
                 for i,t in [("SYN-R","Provide SYN-C and SYN-I"),("SYN-C","Synthetic contract "+ "contract "*85),("SYN-I","Synthetic invoice "+ "invoice "*85)]:
                     db.execute("INSERT INTO documents VALUES(?,?,?,1)",(i,i+".txt","complete"))
                     db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(len(i)+len(t),i,"page 1",t,"complete","native"))
+            from browser_preflight import inventory, preflight
+            self.assertEqual(len(inventory(path)),3)
+            with patch.object(DifyClient,"_call") as external:
+                preview=preflight(path,["SYN-R"],["SYN-C","SYN-I"])
+                self.assertEqual(preview["external_calls_made"],0)
+                self.assertEqual(preview["batch_workflow_calls"],1)
+                external.assert_not_called()
+                with self.assertRaises(ValueError): preflight(path,["SYN-R"],["SYN-R"])
             p=plan(path,["SYN-R"],["SYN-C","SYN-I"],budget=1000)
             self.assertEqual(len(p["batches"]),2)
             self.assertEqual(p["manifest"]["planned_units"],2)
