@@ -38,6 +38,32 @@ def report_text(ledger):
     display=calibrated_draft(draft)
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
     lines.extend([display,""])
+    discovery=ledger.get("discovery_inventory") or {}
+    if discovery.get("signals") or discovery.get("people_candidates"):
+        lines.extend(["## Additional evidence discovery leads",discovery["scope"]])
+        for title,key,columns in [
+            ("People and roles to verify","people_candidates",["Name candidate","Source wording","Source citation","Qualification"]),
+            ("Incomplete fields and additional record references","signals",["Potential issue","Source wording","Source citation","Qualification"])]:
+            rows=discovery.get(key,[])
+            if not rows:continue
+            lines.append("### "+title)
+            lines.append("| "+" | ".join(columns)+" |");lines.append("|---|---|---|---|")
+            for row in rows[:200]:
+                values=[row.get("name_candidate",row.get("kind")),row["quote"],row["source_id"]+", "+row["locator"],row["qualification"]]
+                lines.append("| "+" | ".join(str(x).replace("|",r"\|").replace("\n"," ") for x in values)+" |")
+            if len(rows)>200:lines.append(f"Additional {len(rows)-200} entries retained in the evidence ledger.")
+    chronologies=ledger.get("event_timelines") or {}
+    if any(chronologies.get(k) for k in ("underlying_events","records_investigation","dates_for_review")):
+        lines.extend(["## Evidence-linked timelines",chronologies["scope"]])
+        def safe_cell(x):return str(x or "").replace("|",r"\|").replace("\n"," ")
+        for key,title in [("underlying_events","Underlying events"),("records_investigation","Public records investigation"),("dates_for_review","Other dated material requiring review")]:
+            rows=chronologies.get(key,[])
+            lines.extend(["### "+title,f"{len(rows)} date mentions."])
+            if not rows:continue
+            lines.extend(["| Date | Event / significance | Source context | Source citation |", "|---|---|---|---|"])
+            for row in rows[:250]:
+                lines.append("| "+" | ".join(safe_cell(x) for x in [row["date"] or row["date_text"],row["event"],row["context"],row["source_id"]+", "+row["locator"]])+" |")
+            if len(rows)>250:lines.append(f"Additional {len(rows)-250} dated entries retained in the complete JSON ledger; not omitted from the evidence inventory.")
     temporal=ledger.get("temporal_obligations_screen") or {}
     if temporal.get("findings"):
         lines.extend(["## Contract term and renewal follow-up",temporal["scope"],f"Assessment date: {temporal['as_of']}"])
@@ -141,44 +167,13 @@ def export_docx(text,source_names=None):
     from ai_report_render import render_docx
     return render_docx(compact_review_appendices(text),source_names)
 
-def export_pdf(text):
-    import fitz
-    # Bounded text-only PDF, no HTML parsing or automatic table layout.
-    font=fitz.Font("cjk")
-    size=10
-    with fitz.open() as doc:
-        page=None; y=0
-        def emit(line):
-            nonlocal page,y
-            if page is None or y>744:
-                if len(doc)>=600:raise ValueError("PDF page limit exceeded; use Word or JSON")
-                page=doc.new_page(width=612,height=792);y=48
-            if line:
-                writer=fitz.TextWriter(page.rect)
-                writer.append((42,y),line,font=font,fontsize=size)
-                writer.write_text(page)
-            y+=14
-        for raw in text.splitlines():
-            line=raw.expandtabs(4)
-            if any(not font.has_glyph(ord(c)) for c in line):
-                raise ValueError("Unsupported PDF glyph; use Word or JSON")
-            if not line:emit("");continue
-            while line:
-                if font.text_length(line,fontsize=size)<=528:
-                    emit(line);break
-                lo,hi=1,min(len(line),200)
-                while lo<hi:
-                    mid=(lo+hi+1)//2
-                    if font.text_length(line[:mid],fontsize=size)<=528:lo=mid
-                    else:hi=mid-1
-                split=line.rfind(" ",0,lo+1)
-                n=split+1 if split>0 else lo
-                emit(line[:n]);line=line[n:]
-        return doc.tobytes(garbage=3,deflate=True)
+def export_pdf(text,source_names=None):
+    from ai_report_render import render_pdf
+    return render_pdf(compact_review_appendices(text),source_names)
 
 def export(ledger,kind):
     text=report_text(ledger)
     if kind=="docx":return export_docx(text,{d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])})
-    if kind=="pdf":return export_pdf(text)
+    if kind=="pdf":return export_pdf(text,{d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])})
     if kind=="md":return text.encode("utf-8")
     raise ValueError("Unsupported report export format")

@@ -23,7 +23,7 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
         payload,group_draft_coverage=select_group_context(payload,group_execution["groups"],list(requests)+chosen)
     except ValueError:
         return {"status":"GROUP CONTEXT COULD NOT BE PREPARED","coverage":coverage,"report":None}
-    packet(requests);packet(chosen)
+    packet(requests,request=True);packet(chosen)
     try:
         result=client_factory(authorized=True).synthesize(requests,chosen,payload)
     except (WorkflowError,ValueError):

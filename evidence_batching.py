@@ -24,7 +24,7 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=No
     if not (req_ids|prod_ids)<=known: raise ValueError("Unknown source ID")
     requests=[Evidence(i,loc,t) for i,p,loc,t in rows if i in req_ids]
     if not requests: raise ValueError("No usable request text; supply an extractable request before reconciliation")
-    if len(packet(requests))>budget: raise ValueError("Request packet too large; split request scope explicitly")
+    if len(packet(requests,request=True))>budget: raise ValueError("Request packet too large; split request scope explicitly")
     query=terms(" ".join(e.text for e in requests))
     production=[Evidence(i,loc,t) for i,p,loc,t in rows if i in prod_ids]
     production.sort(key=lambda e:(-len(query & terms(e.text)),e.source_id,e.locator))

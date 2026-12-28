@@ -277,6 +277,41 @@ class HybridTest(unittest.TestCase):
         self.assertIn("Contract term and renewal follow-up",text)
         self.assertIn("CN-100",text)
         self.assertIn("2025-12-31",text)
+    def test_two_timelines_and_open_ended_discovery(self):
+        import io
+        from docx import Document
+        from dify_backend import Evidence,packet
+        from event_timelines import timelines
+        from discovery_inventory import discover
+        from ai_report_export import export
+        request=[Evidence("SYN-R","line:1","Public records request dated December 1, 2026.")]
+        production=[Evidence("SYN-C","page:1","Contract CN-100 signed on November 30, 2026.\nEffective date: December 1, 2026.\nSignature: ____\nSigned by: Jane Smith"),
+                    Evidence("SYN-I","line:2","Invoice INV-300, dated December 5, 2026, references executed contract CN-100."),
+                    Evidence("SYN-A","line:1","Response dated December 8, 2026: see attached contract CN-100. [REDACTED]"),
+                    Evidence("SYN-A","line:2","Records production sent December 9, 2026."),
+                    Evidence("SYN-X","line:1","Miscellaneous note 05/06/2026.")]
+        manifest={"documents":[{"id":e.source_id,"path":e.source_id+".txt","role":"request" if e in request else "production","status":"complete"} for e in request+production]}
+        t=timelines(request,production,manifest)
+        underlying=t["underlying_events"];process=t["records_investigation"];other=t["dates_for_review"]
+        self.assertTrue(any(x["event"]=="Contract signature/execution date (stated)" and x["date"]=="2026-11-30" for x in underlying))
+        self.assertTrue(any(x["event"]=="Invoice document date" and x["source_id"]=="SYN-I" for x in underlying))
+        self.assertTrue(any(x["event"]=="Request document date" and x["source_id"]=="SYN-R" for x in process))
+        self.assertTrue(any(x["event"]=="Production sent/provided (stated)" and x["date"]=="2026-12-09" for x in process))
+        self.assertTrue(any(x["date_text"]=="05/06/2026" and x["date"] is None for x in other))
+        for row in underlying+process+other:
+            original=next(e.text for e in request+production if (e.source_id,e.locator)==(row["source_id"],row["locator"]))
+            self.assertEqual(original[row["start"]:row["end"]],row["date_text"])
+        d=discover(production)
+        self.assertTrue(any(x["kind"]=="blank signature field" for x in d["signals"]))
+        self.assertTrue(any(x["kind"]=="redaction reference" for x in d["signals"]))
+        self.assertTrue(any(x["kind"]=="related record reference" for x in d["signals"]))
+        self.assertEqual(d["people_candidates"][0]["name_candidate"],"Jane Smith")
+        self.assertIn(b"Investigate beyond preset checks",packet(request,request=True))
+        self.assertNotIn(b"INVESTIGATIVE METHOD",packet(production))
+        report=Document(io.BytesIO(export({"global_report_candidate":"Synthetic draft","manifest":manifest,"event_timelines":t,"discovery_inventory":d},"docx")))
+        tabletext=" ".join(c.text for table in report.tables for row in table.rows for c in row.cells)
+        for expected in ("2026-11-30","2026-12-09","Jane Smith","blank signature field","05/06/2026"):
+            self.assertIn(expected,tabletext)
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

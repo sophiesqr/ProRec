@@ -135,7 +135,8 @@ class CloudIntegration(unittest.TestCase):
                         if kind=="pdf":
                             import fitz
                             with fitz.open(stream=exported,filetype="pdf") as pdf:
-                                text=" ".join(p.get_text() for p in pdf)
+                                import unicodedata
+                                text=unicodedata.normalize("NFKC"," ".join(p.get_text() for p in pdf))
                         elif kind=="docx":
                             from docx import Document
                             text="\n".join(p.text for p in Document(io.BytesIO(exported)).paragraphs)

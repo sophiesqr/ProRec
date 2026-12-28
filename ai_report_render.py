@@ -109,6 +109,12 @@ def configure(d):
 def shade(cell,fill):
     tcPr=cell._tc.get_or_add_tcPr();sh=OxmlElement("w:shd");sh.set(qn("w:fill"),fill);tcPr.append(sh)
 
+def display_column(value,aliases):
+    return {"Source ID":"Source file" if aliases else "Source ID","Request identifier":"Item",
+            "Primary production status":"Production status","Responsive document identifiers":"Responsive records",
+            "Established deficiencies":"Documented gaps","Residual uncertainties or human review requirements":"Questions for review",
+            "Supporting evidence":"Source citations","Relevant contents and scope":"Source summary"}.get(value,value)
+
 def table(d,rows,aliases,landscape):
     n=len(rows[0])
     t=d.add_table(rows=0,cols=n);t.style="Table Grid";t.autofit=False;t.alignment=WD_TABLE_ALIGNMENT.CENTER
@@ -126,10 +132,7 @@ def table(d,rows,aliases,landscape):
             elif idx%2==0:shade(c,"F2F6F8")
             p=c.paragraphs[0];p.paragraph_format.space_after=Pt(3);p.paragraph_format.space_before=Pt(3);p.paragraph_format.line_spacing=1.0
             if idx==0:
-                value={"Source ID":"Source file" if aliases else "Source ID","Request identifier":"Item",
-                       "Primary production status":"Production status","Responsive document identifiers":"Responsive records",
-                       "Established deficiencies":"Documented gaps","Residual uncertainties or human review requirements":"Questions for review",
-                       "Supporting evidence":"Source citations","Relevant contents and scope":"Source summary"}.get(value,value)
+                value=display_column(value,aliases)
             inline(p,value,aliases,bold=idx==0,color="FFFFFF" if idx==0 else INK)
             for r in p.runs:r.font.size=Pt(8.5 if n>=6 else 9.5)
     return t
@@ -165,3 +168,64 @@ def render_docx(text,source_names=None):
                     for r in p.runs:r.font.size=Pt(9);r.font.color.rgb=RGBColor.from_string(MUTED)
         i+=1
     out=io.BytesIO();d.save(out);return out.getvalue()
+
+def render_pdf(text,source_names=None):
+    """Render controlled, escaped document blocks into a paginated PDF."""
+    import html,fitz
+    source_names=source_names or {}
+    def markup(value,names):
+        value=source_aliases(value,names)
+        parts=[]
+        for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))",value):
+            if part.startswith("**") and part.endswith("**"):parts.append("<b>"+html.escape(part[2:-2])+"</b>")
+            elif part.startswith("*") and part.endswith("*"):parts.append("<i>"+html.escape(part[1:-1])+"</i>")
+            else:parts.append(html.escape(part))
+        return "".join(parts)
+    sections=[];parts=[];landscape=False;appendix=False;parsed=list(blocks(text))
+    for i,(kind,value) in enumerate(parsed):
+        wide_next=i+1<len(parsed) and parsed[i+1][0]=="table" and len(parsed[i+1][1][0])>=5
+        if (kind=="heading" and wide_next or kind=="table" and len(value[0])>=5) and not landscape:
+            if parts:sections.append((False,"".join(parts)));parts=[]
+            landscape=True
+        if kind=="table":
+            n=len(value[0]);parts.append("<table>")
+            for j,row in enumerate(value):
+                tag="th" if j==0 else "td"
+                parts.append("<tr>"+"".join(f"<{tag}>"+markup(display_column(cell,source_names) if j==0 else cell,{} if appendix else source_names)+f"</{tag}>" for cell in row)+"</tr>")
+            parts.append("</table>")
+            if landscape:sections.append((True,"".join(parts)));parts=[];landscape=False
+        else:
+            if value.casefold()=="evidence coverage":appendix=True
+            aliases={} if appendix else source_names
+            tag="h1" if i==0 else "h2" if kind=="heading" else "h3" if kind=="subheading" else "p"
+            prefix="• " if kind=="bullet" else ""
+            parts.append(f"<{tag}>"+markup(prefix+value,aliases)+f"</{tag}>")
+    if parts:sections.append((landscape,"".join(parts)))
+    css="""body {font-family:sans-serif;font-size:10pt;color:#263341;margin:0;font-variant-ligatures:none;font-feature-settings:"liga" 0;}
+    h1{font-size:21pt;color:#20334c;margin-bottom:7pt}
+    h2{font-size:14pt;color:#20334c;margin-top:10pt;margin-bottom:5pt}
+    h3{font-size:12pt;color:#205d62;margin-top:7pt;margin-bottom:4pt}
+    p{margin:0 0 5pt 0;line-height:1.15}
+    table{border-collapse:collapse;width:100%;font-size:8pt;margin:4pt 0 9pt 0}
+    th{background-color:#dce9f1;color:#20334c;font-weight:bold;padding:4pt;border:1px solid #b4c0ca;vertical-align:top}
+    td{padding:4pt;border:1px solid #b4c0ca;vertical-align:top}
+    tr:nth-child(odd){background-color:#f2f6f8}"""
+    output=io.BytesIO();writer=fitz.DocumentWriter(output);pages=0
+    try:
+        for wide,body in sections:
+            page_rect=fitz.Rect(0,0,792,612) if wide else fitz.Rect(0,0,612,792)
+            content=fitz.Rect(45,48,page_rect.width-45,page_rect.height-48)
+            story=fitz.Story(html="<body>"+body+"</body>",user_css=css)
+            more=True
+            while more:
+                if pages>=600:raise ValueError("PDF page limit exceeded; use Word or JSON")
+                device=writer.begin_page(page_rect)
+                more,filled=story.place(content)
+                if more and fitz.Rect(filled).height<1:raise ValueError("PDF block does not fit; use Word or JSON")
+                story.draw(device);writer.end_page();pages+=1
+    finally:writer.close()
+    with fitz.open(stream=output.getvalue(),filetype="pdf") as doc:
+        for i,page in enumerate(doc,1):
+            page.insert_text((45,28),"PROREC  /  PUBLIC RECORDS INTELLIGENCE",fontname="helv",fontsize=8,color=(.35,.42,.50))
+            page.insert_text((45,page.rect.height-24),f"Investigative draft | Page {i}",fontname="helv",fontsize=8,color=(.35,.42,.50))
+        return doc.tobytes(garbage=3,deflate=True)

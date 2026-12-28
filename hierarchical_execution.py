@@ -8,7 +8,7 @@ import json
 def execute_groups(requests,batches,results,*,authorized=False,max_group_runs=1,budget=120000,client_factory=SynthesisClient):
     if not authorized: raise ValueError("Explicit external transfer and charge authorization required")
     if type(max_group_runs) is not int or not 1<=max_group_runs<=10: raise ValueError("Group allowance must be 1-10")
-    packet(requests)
+    packet(requests,request=True)
     p=plan_groups(batches,results,budget=budget)
     if p["group_count"]>max_group_runs: raise ValueError("Group count exceeds allowance; no calls made")
     payloads=[]

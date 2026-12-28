@@ -9,7 +9,7 @@ class SynthesisClient(DifyClient):
         self._key=os.environ.get("DIFY_SYNTHESIS_API_KEY")
         if not self._key: raise ValueError("Missing DIFY_SYNTHESIS_API_KEY")
     def synthesize(self,requests,production,ledger):
-        req,prod=packet(requests),packet(production)
+        req,prod=packet(requests,request=True),packet(production)
         findings=json.dumps(ledger,ensure_ascii=False)
         if len(findings)>100000: raise ValueError("Batch findings exceed provisional input limit")
         if self.remaining<=0: raise WorkflowError("Synthesis allowance exhausted")

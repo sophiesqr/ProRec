@@ -90,17 +90,24 @@ class BrowserUI(unittest.TestCase):
                 expect(report).to_contain_text(expected)
             for button in ("#ai-report-download","#ai-word","#ai-pdf"):expect(page.locator(button)).to_be_enabled()
             ledger["global_status"]="LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS"
+            ledger["event_timelines"]={"scope":"Supplied dates only","underlying_events":[{"date":"2026-12-01","event":"Contract effective date","context":"Effective date 2026-12-01","source_id":"SYN-C","locator":"page:1"}],
+                "records_investigation":[{"date":"2026-12-08","event":"Correspondence document date","context":"Response dated 2026-12-08","source_id":"SYN-R","locator":"line:1"}],"dates_for_review":[]}
+            ledger["discovery_inventory"]={"scope":"Textual candidates only","signals":[{"kind":"blank signature field","quote":"Signature: ____","source_id":"SYN-C","locator":"page:2","qualification":"Verify original"}],"people_candidates":[]}
             ledger["temporal_obligations_screen"]={"scope":"Supplied text only","as_of":"2026-12-28","findings":[
                 {"contract_identifier":"CN-100","kind":"expiration","date":"2025-12-31","status":"PAST DATE; NO IDENTIFIABLE RENEWAL",
                  "qualification":"Review both explanations.","clause":{"quote":"Contract expires on December 31, 2025","source_id":"SYN-C","locator":"page:2"},
                  "renewal_candidates":[],"followup":"Request renewal or extension and clarification."}]}
-            ledger["limited_cross_group_draft"]={"report":"SYNTHETIC targeted draft", "coverage":{"selected_units":3,"total_units":5},
+            ledger["limited_cross_group_draft"]={"report":"SYNTHETIC targeted draft\n| Request | Status |\n|---|---|\n| CN-100 | Review |", "coverage":{"selected_units":3,"total_units":5},
                 "citation_review":{"status":"LOCATORS FOUND","count":1,"unresolved":0,"references":[{"source_id":"SYN-P","locator":"page:3","status":"LOCATOR FOUND"}]},
                 "selection_provenance":[{"source":{"source_id":"SYN-P","locator":"page:3"},"linked_from":{"source_id":"SYN-I","locator":"page:6"},"shared_identifier":"pv-400","hops":3}],
                 "group_draft_coverage":[{"group":1,"mode":"EXCERPTS ONLY","included_lines":2,"total_lines":4,"omitted_lines":2}],
                 "request_identifier_coverage":[{"identifier":"cn-100","status":"CANDIDATES OMITTED","selected_units":0,"candidate_units":8},{"identifier":"cn-200","status":"CANDIDATES INCLUDED","selected_units":1,"candidate_units":1}]}
             page.locator("#ai-view").click()
             expect(report).to_contain_text("SYNTHETIC targeted draft")
+            expect(report).to_contain_text("Timeline: underlying events (1)")
+            expect(report).to_contain_text("Timeline: public records investigation (1)")
+            expect(report).to_contain_text("blank signature field")
+            expect(report.locator("table").last).to_contain_text("CN-100")
             expect(report).to_contain_text("CN-100 | expiration 2025-12-31")
             expect(report).to_contain_text("Request renewal or extension and clarification.")
             expect(report).to_contain_text("Candidate relationships in targeted synthesis (1)")

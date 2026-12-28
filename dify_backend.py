@@ -28,9 +28,13 @@ def encode_evidence(item):
         raise ValueError("Evidence requires source ID, locator and text")
     return json.dumps({"source_id":item.source_id,"locator":item.locator,"text":item.text},ensure_ascii=False).encode("utf-8")
 
-def packet(items):
+def packet(items,*,request=False):
     if not items: raise ValueError("Empty evidence packet")
-    data=PACKET_HEADER+b"\n".join(encode_evidence(item) for item in items)
+    header=PACKET_HEADER
+    if request:
+        from investigation_protocol import OPEN_ENDED_PROTOCOL
+        header+=("INVESTIGATIVE METHOD (metadata, not request or production evidence): "+OPEN_ENDED_PROTOCOL+"\nBEGIN ORIGINAL REQUEST EVIDENCE\n").encode("utf-8")
+    data=header+b"\n".join(encode_evidence(item) for item in items)
     if len(data)>MAX_BYTES: raise ValueError("Evidence packet exceeds byte budget; split explicitly")
     return data
 
@@ -61,7 +65,7 @@ class DifyClient:
         if not isinstance(r,dict) or not r.get("id"): raise WorkflowError("Upload ID missing")
         return {"type":"document","transfer_method":"local_file","upload_file_id":r["id"]}
     def reconcile(self,requests,production):
-        req,prod=packet(requests),packet(production)
+        req,prod=packet(requests,request=True),packet(production)
         if self.remaining<=0: raise WorkflowError("Local workflow run allowance exhausted")
         self.remaining-=1
         inputs={"records_request":[self._upload("requests.txt",req)],"document_production":[self._upload("production.txt",prod)]}
