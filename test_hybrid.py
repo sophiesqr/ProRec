@@ -410,6 +410,36 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(review["context_item_candidate_count"],1)
             self.assertEqual(review["request_item_candidate_count"],2)
             self.assertIn("derived Word list label",review["items"][1]["marker_origin"])
+    def test_financial_register_reversals_and_uncertain_duplicates(self):
+        import json
+        from dify_backend import Evidence
+        from financial_review import screen_finance
+        rows=[["Voucher","Invoice","Amount","Entry type"],["V-01","I-01","7500","Payment"],["V-02","I-01","7500","Duplicate disbursement"],["V-03","I-01","-7500","Reversal of V-02"],["V-04","I-01","7500","Pending"]]
+        evidence=[Evidence("SYN-R",f"sheet:Ledger/row:{i+1}",json.dumps(r)) for i,r in enumerate(rows)]
+        evidence.append(Evidence("SYN-I","page:1","Invoice I-01\nAmount: $7,500.00"))
+        result=screen_finance(evidence);lead=result["findings"][0]
+        self.assertEqual(lead["amounts"]["signed_register_total"],"7500.00")
+        self.assertEqual(lead["amounts"]["delta_register_total_minus_invoice"],"0.00")
+        self.assertEqual(lead["matched_reversals"],[["V-02","V-03"]])
+        self.assertIn("1 row(s)",lead["summary"])
+        self.assertNotIn("improper",lead["summary"])
+        from ai_report_export import report_text
+        from evidence_workbook import evidence_workbook
+        from openpyxl import load_workbook
+        import io
+        ledger={"global_report_candidate":"Fictional draft.","financial_review":result,"manifest":{"documents":[]}}
+        report=report_text(ledger)
+        self.assertIn("Financial and transaction review leads",report)
+        self.assertIn("Net recognized signed entries: 7500.00",report)
+        self.assertIn("[Source: SYN-R | Locator: sheet:Ledger/row:4]",report)
+        book=load_workbook(io.BytesIO(evidence_workbook(ledger)),read_only=True)
+        self.assertEqual(len(list(book["Financial review leads"].values)),2)
+        book.close()
+
+        duplicate=Evidence("SYN-R","sheet:Ledger/row:6",json.dumps(rows[1]))
+        reviewed=screen_finance(evidence+[duplicate])["findings"][0]
+        self.assertIn("arithmetic withheld",reviewed["kind"]);self.assertEqual(reviewed["amounts"],{})
+
     def test_item_level_mapping_does_not_count_grouped_or_duplicate_rows(self):
         from dify_backend import Evidence
         from request_item_review import numbered_request_review

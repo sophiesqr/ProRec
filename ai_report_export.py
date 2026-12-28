@@ -113,6 +113,15 @@ def report_text(ledger):
         elif revision["prior_draft_available"]:lines.append("No changed labels extracted for uniquely matching request wording; this does not establish resolution or absence.")
         else:lines.append("No prior consolidated reconciliation is available for comparison.")
     if ledger.get("local_screening_scope"):lines.append(ledger["local_screening_scope"])
+    finance=ledger.get("financial_review") or {}
+    if finance.get("findings"):
+        lines.extend(["## Financial and transaction review leads",finance["scope"]])
+        labels={"positive_entries":"Positive register entries","negative_entries":"Negative register entries","signed_register_total":"Net recognized signed entries","labeled_invoice_amount":"Labeled invoice amount","delta_register_total_minus_invoice":"Difference from labeled invoice"}
+        for row in finance["findings"][:(15 if focused else 50)]:
+            lines.extend(["### "+row["kind"]+" | Invoice "+row["invoice_id"],row["summary"]])
+            if row["amounts"]:lines.append("; ".join(labels.get(k,k)+": "+str(v) for k,v in row["amounts"].items())+".")
+            lines.append("Sources: "+"; ".join(f"[Source: {ref['source_id']} | Locator: {ref['locator']}]" for ref in row["references"][:12]))
+        if len(finance["findings"])>(15 if focused else 50):lines.append("Additional financial leads and every recognized reference are retained in the evidence workbook and ledger.")
     from evidence_relationships import diagram_text
     lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:

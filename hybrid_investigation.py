@@ -143,11 +143,13 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger["discovery_inventory"]=discover([e for b in original_batches for e in b])
     from event_timelines import timelines
     ledger["event_timelines"]=timelines(p["requests"],[e for b in original_batches for e in b],ledger["manifest"])
+    from financial_review import screen_finance
+    ledger["financial_review"]=screen_finance([e for b in original_batches for e in b])
     from temporal_obligations import screen_temporal_obligations
     ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in original_batches for e in b])
     from louisiana_compliance import screen
     ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in original_batches for e in b])
-    if focus_mode:ledger["local_screening_scope"]="Deterministic date, identifier, discovery and issue-spotting summaries screen all locally extracted usable units, including units omitted from the focused AI pass. They are review candidates, not model-verified findings."
+    if focus_mode:ledger["local_screening_scope"]="Deterministic date, financial register, identifier, discovery and issue-spotting summaries screen all locally extracted usable units, including units omitted from the focused AI pass. They are review candidates, not model-verified findings."
     from report_focus import focus_draft,is_large
     display_draft=primary_draft or ledger.get("fallback_report")
     if batch_only_mode:

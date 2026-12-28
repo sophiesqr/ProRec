@@ -117,6 +117,14 @@ def assess(root):
         assert any(r["source_id"]==ids[label] and r["date"]==day for r in date_rows["records_investigation"]),label
     assert sum(r["source_id"]==ids["08-payments.xlsx"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==4
     assert sum(r["source_id"]==ids["09-bank-confirmation.csv"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==2
+    from financial_review import screen_finance
+    money=screen_finance(evidence)
+    offset=next(f for f in money["findings"] if f["invoice_id"]=="AL-I-072")
+    assert offset["amounts"]["positive_entries"]=="15000.00" and offset["amounts"]["negative_entries"]=="-7500.00"
+    assert offset["amounts"]["signed_register_total"]=="7500.00" and offset["amounts"]["delta_register_total_minus_invoice"]=="0.00"
+    assert offset["matched_reversals"]==[["AL-V-093","AL-V-094"]]
+    assert all(r["source_id"]!=ids["09-bank-confirmation.csv"] for r in offset["references"]) # no double count of separate register
+
     signals=discover(evidence)
     for label,kind in [("10-inspection.pdf","blank signature field"),("12-score-sheet.pdf","redaction reference"),("14-renewal-draft.docx","blank signature field"),("19-photo-log.pdf","related record reference")]:
         assert any(r["source_id"]==ids[label] and r["kind"]==kind for r in signals["signals"]),(label,kind)
@@ -135,6 +143,7 @@ def assess(root):
         "production_units_planned":len(evidence),"extraction_seconds":round(ingestion,3),
         "date_mentions":{k:len(date_rows[k]) for k in ("underlying_events","records_investigation","dates_for_review")},
         "discovery_signals":len(signals["signals"]),"identifier_groups":len(links["groups"]),
+        "financial_leads":len(money["findings"]),"fictional_reversal_offset_net":offset["amounts"]["signed_register_total"],"fictional_reversal_invoice_difference":offset["amounts"]["delta_register_total_minus_invoice"],
         "critical_model_findings_scored":0,"external_workflow_calls":0}
 
 def main():

@@ -71,3 +71,7 @@ Run `python benchmark_searchable_ocr.py`. Eighteen synthetic image-bearing PDF p
 ### Searchable-first page policy
 
 The default was then simplified at user request: any usable searchable text is kept without a word-count threshold, including short pages. In the same single 18-page fictional PDF, 16 searchable OCR layers and one mixed page with an extractable visible cover label were reused; only the completely image-only page was OCRed. Previous threshold-only screening: 18 OCR calls and 8.805 s; searchable-first: 1 OCR call and 0.449 s. The 17 searchable-or-OCR-covered receipt identifiers were recovered; the mixed page's image-only receipt identifier was intentionally not recovered because the page had a searchable cover label and was flagged. This is the tradeoff of the requested default; inspect flagged pages or use comprehensive OCR if needed. Both timing and recoveries are controlled synthetic results, not estimates for actual files.
+
+### Structured financial review
+
+The 22-file offline holdout now asserts a signed-row calculation for a fictional invoice: two positive entries totaling 15,000, an exact referenced reversal of -7,500, recognized net 7,500 and zero difference from the labeled invoice amount. The separate bank-confirmation file is not added to the register. Pending and unsupported rows are excluded and disclosed; duplicate transaction IDs suppress arithmetic. This is source-linked candidate arithmetic, not proof of payment, absence of overpayment or AI reasoning accuracy.
