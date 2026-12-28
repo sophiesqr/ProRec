@@ -74,11 +74,23 @@ class HybridTest(unittest.TestCase):
         balanced=[Evidence("SYN-C-1","page:1","contract "*75),
                   Evidence("SYN-C-2","page:1","contract "*75),
                   Evidence("SYN-I-1","page:1","invoice "*20)]
-        result=retrieve("contract invoice",balanced,budget=1000,request_queries=["contract","invoice"])
+        from dify_backend import packet
+        budget=len(packet([balanced[0],balanced[2]]))
+        result=retrieve("contract invoice",balanced,budget=budget,request_queries=["contract","invoice"])
         self.assertIn(balanced[0],result["evidence"])
         self.assertIn(balanced[2],result["evidence"])
         self.assertEqual(result["manifest"]["request_units_with_selected_candidates"],2)
         self.assertFalse(result["manifest"]["exhaustive"])
+    def test_louisiana_screen(self):
+        from louisiana_compliance import screen
+        from dify_backend import Evidence
+        r=screen([Evidence("SYN-R-1","page:1","Synthetic request")],
+                 [Evidence("SYN-A-1","page:2","Synthetic custodian: not in our custody; redacted copies provided.")])
+        checks={x["id"]:x for x in r["checks"]}
+        self.assertEqual(checks["LA-34"]["candidate_locations"],[{"source_id":"SYN-A-1","locator":"page:2"}])
+        self.assertEqual(checks["LA-32-D"]["status"],"CANDIDATES FOR HUMAN REVIEW")
+        self.assertEqual(checks["LA-35"]["status"],"NO KEYWORD CANDIDATE - NOT ASSESSED")
+        self.assertIn("No compliance or violation determination",r["limitations"])
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
