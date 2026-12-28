@@ -40,6 +40,11 @@ def pdf_units(p, enable_ocr, lang):
                 images=bool(page.get_images(full=True))
                 if len(native.strip())>=40 and not images:
                     yield loc,'native','ok',native; continue
+                # Fast screening is opt-in; retain review status for image-bearing pages.
+                if os.environ.get('PROREC_OCR_MODE') == 'screening' and images:
+                    words=re.findall(r'\b[^\W\d_]{2,}\b',native)
+                    if len(native.strip())>=200 and len(words)>=30:
+                        yield loc,'native-image-ocr-deferred','review',native; continue
                 if not enable_ocr:
                     yield loc,'native','review',native; continue
                 scale=min(2.5,3500/max(page.rect.width,page.rect.height))
@@ -92,7 +97,7 @@ def units(p, enable_ocr, lang):
                 except Exception as e: yield f'image:{i}','error','error',str(e)[:1000]
 
 def ingest(db,root,enable_ocr,lang):
-    profile=f'v1|ocr={enable_ocr}|lang={lang}'
+    profile=f'v2|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
     old=db.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     if old and old[0]!=str(root): raise ValueError('Database belongs to a different input folder; use a separate database per matter.')
     with db:
