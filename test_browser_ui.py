@@ -14,7 +14,7 @@ class BrowserUI(unittest.TestCase):
             def reply(route):
                 path=route.request.url.split("test.invalid")[-1]
                 if path=="/":
-                    route.fulfill(content_type="text/html",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
+                    route.fulfill(content_type="text/html; charset=utf-8",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
                 elif path=="/ai/jobs":
                     route.fulfill(json=[{"id":"SYN-JOB-A","files":2},{"id":"SYN-JOB-B","files":2}])
                 elif path=="/ai/inventory":
@@ -73,7 +73,7 @@ class BrowserUI(unittest.TestCase):
                     "fallback_citation_review":{"status":"REVIEW REQUIRED","count":1,"unresolved":1,"references":[{"batch":1,"source_id":"SYN-C","locator":"page:9","status":"REVIEW REQUIRED"}]}}
             def reply(route):
                 path=route.request.url.split("test.invalid")[-1]
-                if path=="/": route.fulfill(content_type="text/html",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
+                if path=="/": route.fulfill(content_type="text/html; charset=utf-8",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
                 elif path=="/ai/jobs": route.fulfill(json=[{"id":"SYN-JOB","files":3}])
                 elif path=="/ai/result": route.fulfill(json=ledger)
                 else: route.abort()
