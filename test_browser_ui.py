@@ -281,6 +281,51 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(errors,[])
             browser.close()
 
+    def test_guided_real_mixed_upload_and_mock_analysis(self):
+        """Real browser, gateway, OCR and upload; only the external model is mocked."""
+        import shutil,tempfile,threading
+        from pathlib import Path
+        from unittest.mock import patch
+        import prorec_cloud as cloud
+        from dify_backend import DifyClient
+        from execution_guard import ExecutionGuard
+        from benchmark_mixed_investigation import create_fixture
+        server=cloud.ThreadingHTTPServer(("127.0.0.1",0),cloud.Gateway)
+        host=f"127.0.0.1:{server.server_port}";origin="http://"+host
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        def synthetic_result(client,requests,production):
+            scanned=next(e for e in production if "AL-D-061" in e.text)
+            return {"report":"## Fictional test draft\nDelivery record identified. [Source: "+scanned.source_id+" | Locator: "+scanned.locator+"]"}
+        try:
+            with tempfile.TemporaryDirectory() as td,patch.object(cloud,"HOST",host),patch.object(cloud,"ORIGIN",origin),patch.object(cloud,"ai_guard",ExecutionGuard(1)),patch.dict(os.environ,{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"_call",side_effect=AssertionError("External network forbidden")),patch.object(DifyClient,"reconcile",autospec=True,side_effect=synthetic_result) as model,sync_playwright() as p:
+                records=create_fixture(Path(td))
+                browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+                page=browser.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(origin+"/guided")
+                page.locator("#request-files").set_input_files(str(records/"01-request.txt"))
+                page.locator("#production-files").set_input_files([str(f) for f in sorted(records.iterdir()) if f.name!="01-request.txt"])
+                page.locator("#public-only").check()
+                page.locator("#start").click()
+                expect(page.locator("#plan-summary")).to_contain_text("Ready for AI: up to 1 workflow call",timeout=90000)
+                expect(page.locator("#role-review select")).to_have_count(22)
+                expect(page.locator("#role-review")).to_contain_text("22-unreadable.pdf")
+                self.assertFalse(model.called)
+                expect(page.locator("#run")).to_be_disabled()
+                page.locator("#secret").fill("x"*32);page.locator("#consent").check()
+                expect(page.locator("#run")).to_be_enabled()
+                page.once("dialog",lambda dialog:dialog.accept())
+                page.locator("#run").click()
+                expect(page.locator("#report")).to_contain_text("Delivery record identified",timeout=90000)
+                expect(page.locator("#report-card")).to_contain_text("22-unreadable.pdf")
+                page.locator("#report").get_by_role("button",name="20-scan.pdf · page:1",exact=True).click()
+                expect(page.locator("#prorec-source-dialog .source-image")).to_be_visible(timeout=15000)
+                self.assertEqual(model.call_count,1);self.assertEqual(errors,[])
+                browser.close()
+        finally:
+            server.shutdown();server.server_close();thread.join(timeout=5)
+            for session in list(cloud.sessions.values()):shutil.rmtree(session["workspace"].root,ignore_errors=True)
+            cloud.sessions.clear()
+
     def test_guided_large_production_offers_explicit_focused_initial_review(self):
         from guided_ui import guided_html
         with sync_playwright() as p:
