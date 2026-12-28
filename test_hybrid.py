@@ -105,6 +105,30 @@ class HybridTest(unittest.TestCase):
         self.assertIn("CONDITIONAL",r["status"])
         r=calculate("44:33(B)(1)",start,holidays,calendar_verified=True,trigger_verified=True)
         self.assertEqual(r["calculated_date"],"2026-01-09")
+    def test_ai_report_exports(self):
+        import io
+        import fitz
+        from docx import Document
+        from ai_report_export import export
+        from louisiana_compliance import screen
+        from dify_backend import Evidence
+        ledger={"global_status":"GROUPS REVIEWED - EXHAUSTIVE GLOBAL SYNTHESIS NOT ESTABLISHED",
+                "global_report_candidate":None,
+                "limited_cross_group_draft":{"report":"Synthetic draft. [Source: SYN-A-1 | Locator: page:2]\n"+"Synthetic evidence line.\n"*180+"END SYNTHETIC DRAFT",
+                  "coverage":{"selected_units":1,"total_units":2}},
+                "manifest":{"documents":[{"id":"SYN-A-1","path":"fictional-record.txt","role":"production","status":"complete"}],"planned_units":2,"production_units":2},
+                "louisiana_statutory_screen":screen([], [Evidence("SYN-A-1","page:2","Synthetic redacted record")])}
+        for kind in ("md","docx","pdf"):
+            data=export(ledger,kind)
+            if kind=="md":text=data.decode()
+            elif kind=="docx":text="\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+            else:
+                with fitz.open(stream=data,filetype="pdf") as doc:
+                    self.assertGreater(len(doc),1)
+                    text="\n".join(p.get_text() for p in doc)
+            for expected in ("NOT GLOBAL FINDINGS","SYN-A-1","END SYNTHETIC DRAFT","44:32"):
+                self.assertIn(expected,text)
+        with self.assertRaises(ValueError):export({},"pdf")
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
