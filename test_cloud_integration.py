@@ -126,6 +126,32 @@ class CloudIntegration(unittest.TestCase):
                             self.assertIn(expected,text)
                 post("/ai/execute",dict(args,operator_secret="x"*32,consent=True,approved_calls=1),409)
                 self.assertEqual(cloud.ai_guard.remaining,0)
+                # Deletion is scoped to this cookie + token, explicitly confirmed, and clears the cookie.
+                session_id=cookie.split("=",1)[1]
+                session_root=cloud.sessions[session_id]["workspace"].root
+                self.assertTrue(session_root.exists())
+                self.assertEqual(call("/session/delete",{"confirm_delete":True},cookie=other,token=token)[0],403)
+                post("/session/delete",{"confirm_delete":False},400)
+                post("/session/delete",[],400)
+                self.assertTrue(session_root.exists())
+                # A pending job/worker must not be removed.
+                job=cloud.sessions[session_id]["workspace"].get(jid)
+                previous=job["ai_status"]
+                job["ai_status"]={"state":"running"}
+                post("/session/delete",{"confirm_delete":True},409)
+                job["ai_status"]=previous
+                with patch.object(cloud.shutil,"rmtree",side_effect=OSError("synthetic deletion failure")):
+                    post("/session/delete",{"confirm_delete":True},503)
+                self.assertIn(session_id,cloud.sessions)
+                self.assertTrue(session_root.exists())
+                status,headers,response=call("/session/delete",{"confirm_delete":True},cookie=cookie,token=token)
+                self.assertEqual(status,200,response)
+                self.assertTrue(json.loads(response)["deleted"])
+                self.assertIn("Max-Age=0",headers["Set-Cookie"])
+                self.assertFalse(session_root.exists())
+                self.assertNotIn(session_id,cloud.sessions)
+                self.assertEqual(call("/ai/jobs",{},cookie=cookie,token=token)[0],403)
+                self.assertEqual(call("/ai/result",{"job_id":jid},cookie=cookie,token=token)[0],403)
             finally:
                 server.shutdown();server.server_close();thread.join(timeout=5)
                 for session in list(cloud.sessions.values()):

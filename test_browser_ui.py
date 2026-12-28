@@ -103,3 +103,26 @@ class BrowserUI(unittest.TestCase):
             expect(report).to_contain_text("SYN-I | page:6 → SYN-P | page:3 | pv-400 | hop 3")
             self.assertEqual(errors,[])
             browser.close()
+
+    def test_session_cleanup_requires_explicit_confirmation(self):
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page()
+            deleted=[]
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/":route.fulfill(content_type="text/html; charset=utf-8",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
+                elif path=="/session/delete":
+                    deleted.append(route.request.post_data_json)
+                    route.fulfill(json={"deleted":True,"scope":"Local only"})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply)
+            page.goto("https://test.invalid/")
+            page.once("dialog",lambda dialog:dialog.dismiss())
+            page.locator("#session-delete").click()
+            self.assertEqual(deleted,[])
+            page.once("dialog",lambda dialog:dialog.accept())
+            with page.expect_response("https://test.invalid/session/delete"):
+                page.locator("#session-delete").click()
+            self.assertEqual(deleted,[{"confirm_delete":True}])
+            browser.close()
