@@ -60,4 +60,25 @@ class HybridTest(unittest.TestCase):
         review=verify_report_references("[Source: SYN-C | Locator: page 1] [Source: SYN-I | Locator: page 9]",batches[0]+batches[1])
         self.assertEqual(review["unresolved"],1)
         self.assertEqual(review["status"],"REVIEW REQUIRED")
+    def test_group_execution(self):
+        from dify_backend import Evidence
+        from hierarchical_execution import execute_groups
+        from unittest.mock import Mock
+        req=[Evidence("SYN-R","page 1","Synthetic request for contract and invoice")]
+        batches=[[Evidence("SYN-C","page 1","contract "*85)],[Evidence("SYN-I","page 1","invoice "*85)]]
+        results=[{"batch_id":fingerprint(b),"status":"succeeded","report":"Synthetic finding"} for b in batches]
+        factory=Mock()
+        factory.return_value.synthesize.return_value={"report":"Synthetic draft"}
+        with self.assertRaises(ValueError):
+            execute_groups(req,batches,results,authorized=True,max_group_runs=1,budget=1000,client_factory=factory)
+        factory.assert_not_called()
+        result=execute_groups(req,batches,results,authorized=True,max_group_runs=2,budget=1000,client_factory=factory)
+        self.assertTrue(result["all_groups_reported"])
+        self.assertIsNone(result["global_report_candidate"])
+        self.assertEqual(factory.call_count,2)
+        from dify_backend import WorkflowError
+        factory.return_value.synthesize.side_effect=WorkflowError("mock failure")
+        result=execute_groups(req,batches,results,authorized=True,max_group_runs=2,budget=1000,client_factory=factory)
+        self.assertFalse(result["all_groups_reported"])
+        self.assertIsNone(result["global_report_candidate"])
 if __name__=="__main__": unittest.main()
