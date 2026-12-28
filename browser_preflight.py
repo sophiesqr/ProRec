@@ -17,9 +17,12 @@ def preflight(db_path,request_ids,production_ids):
         full=True
     except ValueError:
         full=False
-    return {"manifest":m,"identifier_index":build_index(p["requests"],p["batches"]),
+    eligible=bool(p["batches"]) and not m["unassigned_ids"] and not m["production_ids_without_text"] and all(d["status"]=="complete" for d in m["documents"])
+    return {"manifest":m,"strict_extraction_preflight":eligible,
+            "estimated_full_synthesis_workflow_calls":len(p["batches"])+int(len(p["batches"])>1) if full else None,"identifier_index":build_index(p["requests"],p["batches"]),
             "batch_workflow_calls":len(p["batches"]),
             "full_evidence_synthesis_fits":full,
             "within_batch_call_limit":0<len(p["batches"])<=10,
             "external_calls_made":0,
+            "execution_enabled":False,
             "warning":"Planning only. No legal findings. External AI execution is not enabled by this endpoint."}
