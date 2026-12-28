@@ -437,6 +437,30 @@ class HybridTest(unittest.TestCase):
             ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
             self.assertEqual(ledger["citation_review"]["unresolved"],0)
             self.assertTrue(ledger["illustrative_preview"])
+    def test_batch_comparison_keeps_positive_citation_leads_and_unknown_statuses(self):
+        from batch_comparison import compare,summary_text
+        def report(rows):
+            return "| Request item | Requested records | Status | Supporting evidence |\n|---|---|---|---|\n"+rows
+        ledger={"manifest":{"documents":[{"id":"SYN-P","path":"fictional.pdf"},{"id":"SYN-R","path":"request.txt"}],"request_sources":[{"source_id":"SYN-R","locator":"line:1"}]},
+            "batches":[{"status":"reported","sources":[{"source_id":"SYN-P","locator":"page:3"}],"report":report("| 1 | Invoices | PARTIALLY PRODUCED | SYN-P, page:3 |\n| 2 | Logs | NOT PRODUCED | SYN-R, line:1 |")},
+                       {"status":"reported","sources":[{"source_id":"SYN-P","locator":"page:4"}],"report":report("| 1 | Invoices | NOT PRODUCED | SYN-R, line:1 |\n| 2 | Logs | NOT PRODUCED | SYN-R, line:1 |\n| 3 | Contract | FULLY PRODUCED | SYN-P, page:99 |")}]}
+        c=compare(ledger);g={x["item"]:x for x in c["groups"]}
+        self.assertEqual(g["1"]["candidate_batches"],[1]);self.assertIn("potential matches",g["1"]["outcome"])
+        self.assertIn("No positive match reported",g["2"]["outcome"])
+        self.assertIn("without verified production locator",g["3"]["outcome"])
+        text=summary_text(c)
+        self.assertIn("[Source: SYN-P | Locator: page:3]",text)
+        self.assertNotIn("page:99",text)
+        self.assertIn("not a synthesized investigative conclusion",text)
+        from evidence_workbook import evidence_workbook
+        from openpyxl import load_workbook
+        import io
+        ledger["batch_comparison_review"]=c
+        b=load_workbook(io.BytesIO(evidence_workbook(ledger)),read_only=True)
+        self.assertEqual(len(list(b["Cross-batch comparison"].values)),4)
+        self.assertEqual(len(list(b["Cross-batch candidate rows"].values)),6)
+        b.close()
+
     def test_all_batches_without_synthesis_consumes_exact_approved_calls(self):
         from guarded_investigation import execute
         from execution_guard import ExecutionGuard
@@ -455,7 +479,7 @@ class HybridTest(unittest.TestCase):
             self.assertGreater(calls,1)
             guard=ExecutionGuard(calls)
             env={"PROREC_OPERATOR_SECRET":"x"*32,"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}
-            with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",return_value={"report":"Fictional batch draft [Source: SYN-P | Locator: page:1]"}) as model,patch("hybrid_investigation.SynthesisClient",side_effect=AssertionError("No synthesis")):
+            with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",return_value={"report":"| Request item | Requested records | Status | Supporting evidence |\n|---|---|---|---|\n| 1 | Fictional contracts | PARTIALLY PRODUCED | SYN-P, page:1 |"}) as model,patch("hybrid_investigation.SynthesisClient",side_effect=AssertionError("No synthesis")):
                 with self.assertRaises(ValueError):execute(path,["SYN-R"],["SYN-P"],output,guard=guard,secret="x"*32,consent=True,approved_calls=calls-1,mode="batch_only")
                 self.assertFalse(model.called)
                 ledger=execute(path,["SYN-R"],["SYN-P"],output,guard=guard,secret="x"*32,consent=True,approved_calls=calls,mode="batch_only")
@@ -465,6 +489,8 @@ class HybridTest(unittest.TestCase):
             self.assertIsNone(ledger["global_report_candidate"])
             self.assertIn("NO CONSOLIDATED FINDINGS",ledger["global_status"])
             self.assertIn("34 of 34 usable production units",report_text(ledger))
+            self.assertIn("Cross-batch request comparison",report_text(ledger))
+            self.assertIn("[Source: SYN-P | Locator: page:1]",ledger["batch_comparison_display"])
             self.assertEqual(guard.remaining,0)
 
     def test_over_limit_22_record_preflight_offers_one_call_focused_review(self):

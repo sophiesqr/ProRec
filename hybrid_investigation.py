@@ -150,6 +150,15 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     if focus_mode:ledger["local_screening_scope"]="Deterministic date, identifier, discovery and issue-spotting summaries screen all locally extracted usable units, including units omitted from the focused AI pass. They are review candidates, not model-verified findings."
     from report_focus import focus_draft,is_large
     display_draft=primary_draft or ledger.get("fallback_report")
+    if batch_only_mode:
+        from batch_comparison import compare,summary_text
+        comparison=compare(ledger);ledger["batch_comparison_review"]=comparison
+        ledger["request_item_review"]["observed_batch_rows"]=comparison["model_rows"]
+        ledger["request_item_review"]["comparison_item_groups"]=len(comparison["groups"])
+        if comparison["groups"]:
+            display_draft=summary_text(comparison)
+            ledger["batch_comparison_display"]=display_draft
+
     if batch_only_mode or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False:
         from ai_report_export import qualify_limited_display
         from report_consistency import qualify_statuses

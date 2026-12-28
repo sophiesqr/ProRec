@@ -71,6 +71,11 @@ def evidence_workbook(ledger):
         add_sheet(title,["Date","Original date text","Event candidate","Source file","Source ID","Locator","Source context","Status"],
             ([r.get("date"),r.get("date_text"),r.get("event"),names.get(r.get("source_id")),r.get("source_id"),r.get("locator"),r.get("context"),r.get("status")] for r in timeline.get(key,[])),[18,21,42,36,30,18,85,48])
     request_review=ledger.get("request_item_review") or {}
+    batch_compare=ledger.get("batch_comparison_review") or {}
+    add_sheet("Cross-batch comparison",["Request item","Requested wording","Review outcome","Batch rows present","Model candidate batches","Qualification"],
+        ([g["item"],g["requested"],g["outcome"],g["row_batches"],g["candidate_batches"],batch_compare.get("scope")] for g in batch_compare.get("groups",[])),[25,85,65,22,25,80])
+    add_sheet("Cross-batch candidate rows",["Request item","Requested wording","Batch","Original model label","Production locators checked","Original responsive wording","Original citations","Locator check status"],
+        ([g["item"],g["requested"],r["batch"],r["model_status"],"; ".join((names.get(c["source_id"]) or c["source_id"])+" · "+c["locator"] for c in r["production_locators"]),r["responsive_text"],r["citations"],r["citation_review"]] for g in batch_compare.get("groups",[]) for r in g["rows"]),[24,75,12,28,90,90,90,25])
     add_sheet("Numbered request candidates",["Request source","Source ID","Locator","Original marker","Extracted item wording","Lexical candidate units","Top candidate sources and locators","Review qualification"],
         ([names.get(r["source_id"]),r["source_id"],r["locator"],r["marker"],r["text"],r.get("lexical_candidate_count",0),"; ".join((names.get(ref["source_id"]) or ref["source_id"])+" · "+ref["locator"] for ref in r.get("candidate_locations",[])),request_review.get("scope")] for r in request_review.get("items",[])),[38,30,20,15,95,20,95,70])
     add_sheet("Visual-page review",["Candidate","Source file","Source ID","Page","Region locator","Observation","Bounding rectangle","Qualification"],

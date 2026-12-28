@@ -30,7 +30,7 @@ flowchart LR
 ### Guided workflow in practice
 
 1. Add requests, productions and correspondence once.
-2. Review extracted files, extraction gaps and estimated workflow calls. Live external AI requires authorized access and explicit consent.
+2. Review extracted files, extraction gaps and estimated workflow calls. Choose full analysis when final synthesis is configured, all-batch reading with a local comparison when it is not, or an explicitly limited one-call focused review. Live external AI requires authorized access and explicit consent.
 3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report and a searchable Excel evidence workbook.
 4. Add supplemental records to a new same-session revision while preserving prior records, categories and reports. Unchanged extraction is reused where possible; new live AI still requires consent and its own call allowance. Compare uniquely matching request wording and changed draft labels, not automatic closure.
 
@@ -39,7 +39,7 @@ Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to ex
 ## Report and investigative features
 
 - **Substantive factual assessment:** source-grounded narrative, competing explanations and specific follow-up questions.
-- **Request-by-request reconciliation:** editable tables and a prioritized gap checklist. Distinguish no requested record identified, reference only, incomplete documents, partial answers and issues requiring verification.
+- **Request-by-request reconciliation:** editable tables, independent numbered request candidates with source-locator retrieval leads, and a prioritized gap checklist. All-batch reading compares exact matching item labels and wording across model rows, retaining batch-specific results in the workbook; it does not make a consolidated legal or factual determination. Distinguish no requested record identified, reference only, incomplete documents, partial answers and issues requiring verification.
 - **Evidence discovery:** people and roles, dates, missing fields and attachments, references, contract term leads and other potentially relevant discrepancies. AI guidance calls for open-ended investigation beyond predefined rules.
 - **Two chronologies:** underlying events and public records request/production history, with source locators and uncertain dates retained.
 - **Visual analysis:** color-coded gap chart, dated visual timelines and shared-identifier relationship map. Links are candidate connections, not findings of causation.
