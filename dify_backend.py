@@ -8,6 +8,10 @@ MAX_RESPONSE=8*1024*1024
 
 class WorkflowError(RuntimeError): pass
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise WorkflowError("Dify redirect refused; no credentials forwarded")
+
 @dataclass(frozen=True)
 class Evidence:
     source_id: str
@@ -37,7 +41,7 @@ class DifyClient:
     def _call(self,path,body,content_type):
         req=urllib.request.Request(BASE+path,data=body,headers={"Authorization":"Bearer "+self._key,"Content-Type":content_type},method="POST")
         try:
-            with urllib.request.urlopen(req,timeout=300) as r:
+            with urllib.request.build_opener(NoRedirect()).open(req,timeout=300) as r:
                 raw=r.read(MAX_RESPONSE+1)
                 if len(raw)>MAX_RESPONSE: raise WorkflowError("Response exceeds size limit")
                 return json.loads(raw)
