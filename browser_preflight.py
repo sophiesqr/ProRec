@@ -17,11 +17,11 @@ def preflight(db_path,request_ids,production_ids):
         full=True
     except ValueError:
         full=False
-    eligible=bool(p["batches"]) and not m["unassigned_ids"] and not m["production_ids_without_text"] and all(d["status"]=="complete" for d in m["documents"])
+    eligible=bool(p["batches"]) and not m["unassigned_ids"] and not m["production_ids_without_text"] and not m["extraction_issues"] and all(d["status"]=="complete" for d in m["documents"])
     n=len(p["batches"])
     return {"analysis_mode":"direct" if full else "grouped with limited cross-group draft",
             "maximum_planned_workflow_calls":(n+int(n>1)) if full else (2*n+1),
-            "manifest":m,"strict_extraction_preflight":eligible,
+            "manifest":m,"strict_extraction_preflight":eligible,"extraction_gate_explanation":"AI execution requires complete extraction and no unresolved extraction units. OCR, deferred image content, format coverage and other review flags require separate resolution; offline planning remains available.",
             "estimated_full_synthesis_workflow_calls":len(p["batches"])+int(len(p["batches"])>1) if full else None,"identifier_index":build_index(p["requests"],p["batches"]),
             "batch_workflow_calls":len(p["batches"]),
             "full_evidence_synthesis_fits":full,
