@@ -1,6 +1,4 @@
-# ProRec | Public Records Investigation & Reconciliation
-
-**Legal AI engineering portfolio · Experimental public alpha**
+# ProRec | Public Records Investigation & Reconciliation (Experimental)
 
 [![Launch guided ProRec](https://img.shields.io/badge/Launch-guided%20ProRec-205d62)](https://prorec.onrender.com/guided) · [Interactive fictional investigation](https://sophiesqr.github.io/ProRec/) · [Advanced workbench](https://prorec.onrender.com/)
 
