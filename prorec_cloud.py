@@ -521,7 +521,7 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/guided/jobs", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
+                if path not in ("/guided/jobs", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -560,6 +560,21 @@ class Gateway(BaseHTTPRequestHandler):
                     job=workspace.get(payload["job_id"])
                     if job["state"] not in ("complete","failed") or not job["db"].is_file():
                         raise ValueError("Finished extraction attempt with an evidence database required")
+                    if path in ("/guided/local-review","/guided/local-review-export"):
+                        # Local screening uses no model credentials, allowance or external calls.
+                        if not analysis_slot.acquire(blocking=False):
+                            return inner.js(409,{"error":"Another extraction, analysis or export is running. Try the local review after it finishes."})
+                        try:
+                            from local_evidence_review import build
+                            review=build(job["db"],payload["request_ids"],payload["production_ids"],
+                                uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}))
+                            if path=="/guided/local-review-export":
+                                from evidence_workbook import evidence_workbook
+                                data=evidence_workbook(review)
+                                return inner.send_data(200,data,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                            from local_evidence_review import preview_view
+                            return inner.js(200,preview_view(review))
+                        finally:analysis_slot.release()
                     if path=="/ai/source":
                         from source_view import inspect_source
                         if not source_view_slot.acquire(blocking=False):

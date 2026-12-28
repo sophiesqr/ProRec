@@ -215,6 +215,19 @@ class CloudIntegration(unittest.TestCase):
                 req=[d["id"] for d in inventory if d["path"].endswith("request.txt")]
                 prod=[d["id"] for d in inventory if not d["path"].endswith("request.txt")]
                 args={"job_id":jid,"request_ids":req,"production_ids":prod}
+                local=json.loads(post("/guided/local-review",args))
+                self.assertTrue(local["local_only_review"])
+                self.assertIn("Local evidence review",local["global_report_candidate"])
+                self.assertIn("ZERO AI CALLS",local["global_status"])
+                self.assertEqual(local["report_coverage"]["not_considered_files"],2 if partial else 0)
+                self.assertEqual(call("/guided/local-review",args,cookie=cookie)[0],403)
+                local_xlsx=post("/guided/local-review-export",args)
+                self.assertTrue(local_xlsx.startswith(b"PK"))
+                from openpyxl import load_workbook
+                wb=load_workbook(io.BytesIO(local_xlsx),read_only=True)
+                self.assertTrue(any("no model analysis" in str(row).lower() for row in wb["Read me"].values))
+                wb.close()
+                model.assert_not_called()
                 preview=json.loads(post("/ai/preflight",args))
                 self.assertEqual(preview["strict_extraction_preflight"],not partial,preview)
                 self.assertTrue(preview["usable_evidence_preflight"],preview)

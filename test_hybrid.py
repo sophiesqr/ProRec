@@ -410,6 +410,22 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(review["context_item_candidate_count"],1)
             self.assertEqual(review["request_item_candidate_count"],2)
             self.assertIn("derived Word list label",review["items"][1]["marker_origin"])
+    def test_local_review_does_not_apply_model_packet_budget(self):
+        from local_evidence_review import build
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"db.sqlite"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.execute("INSERT INTO documents VALUES('SYN-R','r.txt','complete',1)")
+                db.execute("INSERT INTO documents VALUES('SYN-P','p.txt','complete',1)")
+                for i in range(20):
+                    db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(i+1,"SYN-R",f"line:{i+1}",(f"{i+1}. Provide fictional contract."+" filler"*1800),"ok","native"))
+                db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(21,"SYN-P","line:1","Fictional contract.","ok","native"))
+            with self.assertRaises(ValueError):plan(path,["SYN-R"],["SYN-P"])
+            review=build(path,["SYN-R"],["SYN-P"])
+            self.assertTrue(review["local_only_review"]);self.assertEqual(review["manifest"]["production_units"],1)
+            self.assertEqual(review["request_item_review"]["candidate_count"],20)
+
     def test_repeated_content_leads_preserve_all_sources_and_ignore_short_boilerplate(self):
         from dify_backend import Evidence
         from repeated_evidence import screen

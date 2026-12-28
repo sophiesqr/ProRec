@@ -30,7 +30,7 @@ flowchart LR
 ### Guided workflow in practice
 
 1. Add requests, productions and correspondence once.
-2. Review extracted files, extraction gaps and estimated workflow calls. Choose full analysis when final synthesis is configured, all-batch reading with a local comparison when it is not, or an explicitly limited one-call focused review. Live external AI requires authorized access and explicit consent.
+2. Review extracted files, extraction gaps and estimated workflow calls. Open a free local evidence preview and download its detailed workbook before deciding whether any live AI is useful. Choose full analysis when final synthesis is configured, all-batch reading with a local comparison when it is not, or an explicitly limited one-call focused review. Live external AI requires authorized access and explicit consent.
 3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report and a searchable Excel evidence workbook.
 4. Add supplemental records to a new same-session revision while preserving prior records, categories and reports. Unchanged extraction is reused where possible; new live AI still requires consent and its own call allowance. Compare uniquely matching request wording and changed draft labels, not automatic closure.
 

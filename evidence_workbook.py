@@ -35,18 +35,18 @@ def evidence_workbook(ledger):
             row(record);count+=1
         if count>1:sheet.auto_filter.ref=f"A1:{get_column_letter(len(headers))}{count}"
     add_sheet("Read me",["Section","Purpose"],[
-        ["Scope","Source inventory, model-generated summaries, request reconciliation, leads and verification checks. Neither locator checks nor model statuses establish factual or legal correctness."],
+        ["Scope","Local extraction and deterministic leads only; no model analysis or request reconciliation." if ledger.get("local_only_review") else "Source inventory, model-generated summaries, request reconciliation, leads and verification checks. Neither locator checks nor model statuses establish factual or legal correctness."],
         ["Original documents","Open the named original source files and cited pages/lines. No original document is recreated by this workbook."],
-        ["Focused report","The principal narrative may select material records and omit displayed detail. All available model drafts and original source IDs remain here or in the complete JSON evidence ledger."],
+        ["Focused report","The local preview is bounded; this workbook retains the available local source inventory and candidate leads. No model-generated findings exist." if ledger.get("local_only_review") else "The principal narrative may select material records and omit displayed detail. All available model drafts and original source IDs remain here or in the complete JSON evidence ledger."],
         ["Fictional example" if ledger.get("illustrative_preview") else "Review status","Illustrative curated fictional data; no live model response." if ledger.get("illustrative_preview") else str(ledger.get("global_status","Not assessed"))],
         ["Citations","Locator existence only; verify all claims independently."],
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
-    add_sheet("Source register",["Source ID","Filename","Role","Extraction","Batch coverage","Excluded locators","Review flags","Final-selection omissions"],
+    add_sheet("Source register",["Source ID","Filename","Role","Extraction","Local extraction coverage" if ledger.get("local_only_review") else "Batch coverage","Excluded locators","Review flags","Final-selection omissions"],
         [[d.get("id"),d.get("path"),d.get("role"),d.get("status"),coverage.get(d.get("id"),{}).get("status"),coverage.get(d.get("id"),{}).get("excluded_or_unprocessed_locators"),coverage.get(d.get("id"),{}).get("review_flags"),coverage.get(d.get("id"),{}).get("not_in_final_selected_original_evidence")] for d in ledger.get("manifest",{}).get("documents",[])],[30,40,20,20,40,45,65,45])
     drafts=[]
-    if ledger.get("global_report_candidate"):drafts.append(("Consolidated draft",ledger["global_report_candidate"]))
+    if ledger.get("global_report_candidate"):drafts.append(("Local evidence review (no AI)" if ledger.get("local_only_review") else "Consolidated draft",ledger["global_report_candidate"]))
     if (ledger.get("limited_cross_group_draft") or {}).get("report"):drafts.append(("Limited cross-group draft",ledger["limited_cross_group_draft"]["report"]))
     for n,b in enumerate(ledger.get("batches",[]),1):
         if b.get("report"):drafts.append((f"Batch {n} (local only)",b["report"]))
@@ -118,6 +118,9 @@ def evidence_workbook(ledger):
         ([g["group_id"],names.get(r["source_id"]),r["source_id"],r["locator"],r["quote"],repeated.get("scope")] for g in repeated.get("repeated_text_groups",[]) for r in g["records"]),[25,45,30,24,95,85])
     add_sheet("Contract term leads",["Contract identifier","Kind","Date","Status","Source clause","Qualification","Follow-up","Related candidates"],
         ([f.get("contract_identifier"),f.get("kind"),f.get("date"),f.get("status"),f.get("clause"),f.get("qualification"),f.get("followup"),f.get("renewal_candidates")] for f in (ledger.get("temporal_obligations_screen") or {}).get("findings",[])),[25,25,15,40,70,55,65,70])
+    statutory=ledger.get("louisiana_statutory_screen") or {}
+    add_sheet("Statutory review leads",["Authority","Issue","Status","Review question","Official statute URL","Source file","Source ID","Locator","Scope"],
+        ([check.get("authority"),check.get("title"),check.get("status"),check.get("review_question"),check.get("url"),names.get(ref.get("source_id"),ref.get("source_id")),ref.get("source_id"),ref.get("locator"),statutory.get("scope")] for check in statutory.get("checks",[]) for ref in (check.get("candidate_locations") or [{}])),[20,35,35,85,55,45,30,20,75])
     revision=ledger.get("revision_review") or {}
     if revision:
         add_sheet("Revision changes",["Matching requested record","Prior item","New item","Prior draft label","Current draft label","Prior citations","Current citations"],

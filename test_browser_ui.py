@@ -405,6 +405,36 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(page.evaluate("seen"),["paragraph:1","paragraph:2","paragraph:4"])
             browser.close()
 
+    def test_guided_local_review_and_workbook_without_ai_key(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page(accept_downloads=True);calls=[]
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1];calls.append(path)
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/new":route.fulfill(json={"id":"SYN-LOCAL"})
+                elif path.startswith(("/upload/","/categories/","/start/")):route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Extraction complete"})
+                elif path=="/ai/inventory":route.fulfill(json=[{"id":"SYN-R","path":"request.txt","status":"complete","suggested_role":"request"},{"id":"SYN-P","path":"production.txt","status":"review","suggested_role":"production"}])
+                elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":False,"within_batch_call_limit":True,"maximum_planned_workflow_calls":1,"batch_workflow_calls":1,"workflow_configured":False})
+                elif path=="/guided/local-review":route.fulfill(json={"local_only_review":True,"global_report_candidate":"## Local evidence review — no AI\nCandidate [Source: SYN-P | Locator: line:1]","manifest":{"documents":[{"id":"SYN-P","path":"production.txt"}]},"report_coverage":{"scope_note":"No AI call"},"request_item_review":{"candidate_count":1}})
+                elif path=="/guided/local-review-export":route.fulfill(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",body=b"PK synthetic")
+                elif path=="/ai/source":route.fulfill(json={"kind":"extracted_unit","text":"Fictional original record","highlight_status":"Source available"})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided")
+            page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"request"})
+            page.locator("#production-files").set_input_files({"name":"production.txt","mimeType":"text/plain","buffer":b"production"})
+            page.locator("#public-only").check();page.locator("#start").click()
+            expect(page.locator("#plan-summary")).to_contain_text("Live AI is not configured")
+            expect(page.locator("#run")).to_be_disabled()
+            page.locator("#local-review-open").click();expect(page.locator("#local-report")).to_contain_text("Local evidence review — no AI")
+            page.locator("#local-report .source-link").click();expect(page.locator("#prorec-source-dialog pre")).to_contain_text("Fictional original record")
+            page.get_by_role("button",name="Close source").click()
+            with page.expect_download():page.locator("#local-xlsx").click()
+            self.assertNotIn("/ai/execute",calls)
+            browser.close()
+
     def test_guided_all_batch_option_without_synthesis_credential(self):
         from guided_ui import guided_html
         with sync_playwright() as p:
