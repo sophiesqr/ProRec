@@ -21,5 +21,10 @@ These are small smoke tests, not scalability benchmarks or general accuracy esti
 
 - A completed Dify batch with an invalid report is not retried; later independently authorized batches may proceed. Transport failures or uncertain remote outcomes still stop execution without retry.
 - The report coverage appendix identifies each failed or unattempted batch's source locators and reasons. Batch-local findings and citation reviews remain scoped to the actual request and production evidence sent to that batch; a reference to another batch's source is not marked verified.
-- Local test suite: 17 unit and loopback HTTP tests passed using synthetic inputs and mocked Dify. The UI JavaScript passed syntax checking. Chromium regression added; local browser executable unavailable, so browser CI remains a release gate.
+- Local test suite: 17 unit and loopback HTTP tests passed using synthetic inputs and mocked Dify. The UI JavaScript passed syntax checking. Chromium regression added; local browser executable unavailable, but GitHub Actions run #92 (https://github.com/sophiesqr/ProRec/actions/runs/52353898268) passed the browser and offline checks.
 - No live Dify calls or Render deployment. Next: add genuine mixed/failed-scan upload and parsed-export regression through the HTTP server, then verify browser CI, refine oversized-unit handling and synthesis completeness.
+
+
+## Partial-extraction HTTP regression (2026-12-28)
+
+The actual loopback web server was exercised using a native PDF with an unreadable blank second page, a corrupt PDF, a staged upload simulated as unavailable at ingestion, and readable request and contract text. The initial extraction attempt was correctly labeled incomplete; AI analysis proceeded with usable evidence. All three exported formats were parsed and checked for the substantive mock finding, each omitted file, and the exact page locator. The AI response was mocked; no external requests or charges. Next release gate: verified targeted synthesis coverage on realistic synthetic cases and resource/retention review.

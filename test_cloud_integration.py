@@ -1,5 +1,5 @@
 """Loopback HTTP integration using only synthetic records and mocked external AI."""
-import http.client,json,os,re,shutil,threading,time,unittest
+import http.client,io,json,os,re,shutil,threading,time,unittest
 from unittest.mock import patch
 import prorec_cloud as cloud
 from execution_guard import ExecutionGuard
@@ -7,6 +7,12 @@ from dify_backend import DifyClient
 
 class CloudIntegration(unittest.TestCase):
     def test_synthetic_http_workflow(self):
+        self._workflow(False)
+
+    def test_partial_scan_http_workflow(self):
+        self._workflow(True)
+
+    def _workflow(self,partial):
         host="prorec-test.invalid"
         origin="https://"+host
         with patch.object(cloud,"HOST",host),patch.object(cloud,"ORIGIN",origin),patch.object(cloud,"ai_guard",ExecutionGuard(1)),patch.dict(os.environ,{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"_call",side_effect=AssertionError("External network forbidden")),patch.object(DifyClient,"reconcile",return_value={"report":"SYNTHETIC ONLY: fictional records draft"}) as model:
@@ -40,11 +46,27 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie)[0],403)
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie,token=token,extra={"Origin":"https://other.invalid"})[0],403)
                 jid=json.loads(post("/new",{"mode":"mixed","confirmed":True}))["id"]
-                for name,data in [("request.txt",b"SYNTHETIC ONLY. Fictional Alder Lantern Records Bureau. Request SYN-R-1: provide contract SYN-C-1."),("contract.txt",b"SYNTHETIC ONLY. Fictional Violet Compass Works contract SYN-C-1 for 1200 fictional dollars.")]:
+                uploads=[("request.txt",b"SYNTHETIC ONLY. Fictional Alder Lantern Records Bureau. Request SYN-R-1: provide contract SYN-C-1."),("contract.txt",b"SYNTHETIC ONLY. Fictional Violet Compass Works contract SYN-C-1 for 1200 fictional dollars.")]
+                if partial:
+                    import fitz
+                    with fitz.open() as pdf:
+                        pdf.new_page().insert_text((60,72),"SYNTHETIC ONLY: accessible contract appendix with sufficient native text.")
+                        pdf.new_page() # Blank scan: no usable OCR text, even when OCR is installed.
+                        uploads.append(("mixed.pdf",pdf.tobytes()))
+                    uploads.extend([("corrupt.pdf",b"%PDF-1.7 fictional invalid PDF"),("missing.txt",b"SYNTHETIC ONLY unindexed record")])
+                for name,data in uploads:
                     s,h,b=call("/upload/"+jid,data,cookie=cookie,token=token,raw=True,extra={"X-File-Name":name})
                     self.assertEqual(s,200,b)
-                post("/categories/"+jid,{"request.txt":"request","contract.txt":"production"})
-                post("/start/"+jid,{})
+                post("/categories/"+jid,{name:"request" if name=="request.txt" else "production" for name,_ in uploads})
+                if partial:
+                    # Simulate loss after inventory validation and before the extraction worker reads inputs.
+                    original_run=cloud.CloudWorkspace.run
+                    def run_with_missing(workspace,job_id):
+                        (workspace.get(job_id)["folder"]/"records"/"missing.txt").unlink()
+                        return original_run(workspace,job_id)
+                    with patch.object(cloud.CloudWorkspace,"run",run_with_missing):
+                        post("/start/"+jid,{})
+                else:post("/start/"+jid,{})
                 def wait(check,terminal):
                     end=time.monotonic()+90
                     while time.monotonic()<end:
@@ -57,15 +79,16 @@ class CloudIntegration(unittest.TestCase):
                     self.assertEqual(s,200,b)
                     return json.loads(b)
                 result=wait(extraction,{"complete","failed"})
-                self.assertEqual(result["state"],"complete",result)
+                self.assertEqual(result["state"],"failed" if partial else "complete",result)
                 self.assertEqual(json.loads(post("/ai/jobs",{}))[0]["id"],jid)
                 inventory=json.loads(post("/ai/inventory",{"job_id":jid}))
-                self.assertEqual(len(inventory),2)
+                self.assertEqual(len(inventory),4 if partial else 2)
                 req=[d["id"] for d in inventory if d["path"].endswith("request.txt")]
-                prod=[d["id"] for d in inventory if d["path"].endswith("contract.txt")]
+                prod=[d["id"] for d in inventory if not d["path"].endswith("request.txt")]
                 args={"job_id":jid,"request_ids":req,"production_ids":prod}
                 preview=json.loads(post("/ai/preflight",args))
-                self.assertTrue(preview["strict_extraction_preflight"],preview)
+                self.assertEqual(preview["strict_extraction_preflight"],not partial,preview)
+                self.assertTrue(preview["usable_evidence_preflight"],preview)
                 self.assertEqual(preview["maximum_planned_workflow_calls"],1)
                 status,other_headers,_=call("/")
                 other=other_headers["Set-Cookie"].split(";")[0]
@@ -80,8 +103,27 @@ class CloudIntegration(unittest.TestCase):
                 model.assert_called_once()
                 ledger=json.loads(post("/ai/result",{"job_id":jid}))
                 self.assertIn("SYNTHETIC ONLY",ledger["global_report_candidate"])
+                if partial:
+                    rows={r["file"]:r for r in ledger["report_coverage"]["documents"]}
+                    self.assertEqual(ledger["report_coverage"]["not_considered_files"],2)
+                    self.assertIn("page:2",rows["mixed.pdf"]["excluded_or_unprocessed_locators"])
+                    self.assertEqual(rows["corrupt.pdf"]["included_unit_count"],0)
+                    self.assertIn("absent from extraction index",rows["missing.txt"]["reason_if_not_considered"])
+                    self.assertIn("EXTRACTION INCOMPLETE",ledger["global_status"])
                 for kind,signature in [("pdf",b"%PDF"),("docx",b"PK"),("md",b"PROREC")]:
-                    self.assertTrue(post("/ai/export",{"job_id":jid,"format":kind}).startswith(signature))
+                    exported=post("/ai/export",{"job_id":jid,"format":kind})
+                    self.assertTrue(exported.startswith(signature))
+                    if partial:
+                        if kind=="pdf":
+                            import fitz
+                            with fitz.open(stream=exported,filetype="pdf") as pdf:
+                                text=" ".join(p.get_text() for p in pdf)
+                        elif kind=="docx":
+                            from docx import Document
+                            text="\n".join(p.text for p in Document(io.BytesIO(exported)).paragraphs)
+                        else:text=exported.decode()
+                        for expected in ("SYNTHETIC ONLY: fictional records draft","mixed.pdf","page:2","corrupt.pdf","missing.txt"):
+                            self.assertIn(expected,text)
                 post("/ai/execute",dict(args,operator_secret="x"*32,consent=True,approved_calls=1),409)
                 self.assertEqual(cloud.ai_guard.remaining,0)
             finally:
