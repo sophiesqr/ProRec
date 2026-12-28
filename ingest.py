@@ -123,6 +123,17 @@ def ingest(db,root,enable_ocr,lang):
                 db.execute('''INSERT INTO documents(id,path,sha256,size,status,error,present,profile) VALUES(?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET sha256=excluded.sha256,size=excluded.size,status=excluded.status,error=excluded.error,present=1,profile=excluded.profile''',(doc_id,rel,sha,size,status,error,profile))
                 db.execute('DELETE FROM units WHERE doc_id=?',(doc_id,))
             if status!='processing': continue
+            # Reuse byte-identical extraction only within this database and profile.
+            cached=db.execute("""SELECT id,status,error FROM documents
+                WHERE id!=? AND sha256=? AND profile=? AND status IN ('complete','review')
+                AND EXISTS (SELECT 1 FROM units WHERE doc_id=documents.id)
+                ORDER BY id LIMIT 1""",(doc_id,sha,profile)).fetchone()
+            if cached and digest(p)==sha:
+                with db:
+                    db.execute("""INSERT INTO units(doc_id,locator,method,status,text)
+                        SELECT ?,locator,method,status,text FROM units WHERE doc_id=? ORDER BY id""",(doc_id,cached['id']))
+                    db.execute('UPDATE documents SET status=?,error=? WHERE id=?',(cached['status'],cached['error'],doc_id))
+                continue
             count=0; flagged=False; failed=False
             try:
                 for loc,method,state,text in units(p,enable_ocr,lang):
