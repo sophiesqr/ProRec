@@ -126,11 +126,19 @@ def units(p, enable_ocr, lang):
     elif ext=='.docx':
         from docx import Document
         d=Document(p)
+        from word_list_markers import extract_word_markers
+        try: list_info=extract_word_markers(d)
+        except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):
+            list_info={"markers":{},"section_hints":{},"heading_members":set(),"unresolved_numbered_paragraphs":1}
         for i,para in enumerate(d.paragraphs,1):
-            if para.text.strip(): yield f'paragraph:{i}','native','ok',para.text
+            if para.text.strip():
+                yield f'paragraph:{i}','native','ok',para.text
+                marker=list_info["markers"].get(i)
+                if marker:
+                    yield f'paragraph:{i}/list-marker','metadata','ok',json.dumps({"word_list_marker":marker,"word_section_hint":list_info.get("section_hints",{}).get(i),"word_heading":i in list_info.get("heading_members",set()),"kind":"derived Word list label; not paragraph text"},ensure_ascii=False)
         for i,table in enumerate(d.tables,1):
             for j,row in enumerate(table.rows,1): yield f'table:{i}/row:{j}','native','ok',' | '.join(c.text for c in row.cells)
-        yield 'format-coverage','metadata','review','Headers, footers, drawings, tracked changes, nested tables and embedded objects may require manual review.'
+        yield 'format-coverage','metadata','review',('Headers, footers, drawings, tracked changes, nested tables and embedded objects may require manual review. '+f'Word list labels detected: {len(list_info["markers"])}; numbered paragraphs not resolved: {list_info["unresolved_numbered_paragraphs"]}. Derived labels are not verbatim paragraph text.')
     elif ext=='.xlsx':
         from openpyxl import load_workbook
         w=load_workbook(p,read_only=True,data_only=False)
@@ -159,7 +167,7 @@ def units(p, enable_ocr, lang):
                 except Exception as e: yield f'image:{i}','error','error',str(e)[:1000]
 
 def ingest(db,root,enable_ocr,lang):
-    profile=f'v2-layout-v4|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
+    base_profile=f'v2-layout-v4|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
     old=db.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     if old and old[0]!=str(root): raise ValueError('Database belongs to a different input folder; use a separate database per matter.')
     with db:
@@ -168,7 +176,7 @@ def ingest(db,root,enable_ocr,lang):
     for base,dirs,files in os.walk(root,followlinks=False):
         dirs.sort(); files.sort()
         for name in files:
-            p=Path(base)/name; rel=p.relative_to(root).as_posix(); doc_id='DOC-'+hashlib.sha256(rel.encode()).hexdigest()[:24]
+            p=Path(base)/name; profile=base_profile+('|word-list-v2' if p.suffix.lower()=='.docx' else ''); rel=p.relative_to(root).as_posix(); doc_id='DOC-'+hashlib.sha256(rel.encode()).hexdigest()[:24]
             sha=None; size=0
             try:
                 if p.is_symlink() or not p.is_file(): raise ValueError('Symlink or non-regular file excluded')

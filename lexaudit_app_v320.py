@@ -131,7 +131,7 @@ def mixed_ingest(db, records, *, resume_extraction=False):
 def coverage_appendix(db):
     # The integrated inventory retains metadata locators; expose coverage notes explicitly.
     with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True)) as c:
-        rows=c.execute("SELECT d.path,u.locator,u.text FROM units u JOIN documents d ON u.doc_id=d.id WHERE d.present=1 AND u.method='metadata' ORDER BY d.path,u.locator").fetchall()
+        rows=c.execute("SELECT d.path,u.locator,u.text FROM units u JOIN documents d ON u.doc_id=d.id WHERE d.present=1 AND u.method='metadata' AND u.locator NOT LIKE 'paragraph:%/list-marker' ORDER BY d.path,u.locator").fetchall()
     def safe(x):return str(x).replace('&','&amp;').replace('<','&lt;').replace('>','&gt;').replace('`','&#96;').replace('\n',' / ')
     return '\n\n## Format coverage notes\n\n'+('\n'.join(f'- {safe(p)} · {safe(l)}: {safe(t)}' for p,l,t in rows) or 'No metadata coverage notes emitted; this is not a completeness certification.')+'\n\nMixed-format screening does not automatically reconcile transactions, validate statutory compliance or establish missing records. Office formulas are not recalculated; non-PDF classification remains unresolved in the existing classifier.\n'
 

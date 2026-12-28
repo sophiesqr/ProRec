@@ -73,7 +73,8 @@ def report_text(ledger):
         lines.extend(["FOCUSED REPORT — detailed evidence workbook and JSON ledger retain the original drafts, all available source summaries and full review detail.",focus["scope"]])
     item_review=ledger.get("request_item_review") or {}
     if item_review.get("candidate_count"):
-        lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} explicitly numbered request candidates detected; {item_review['model_reconciliation_rows']} model reconciliation rows in the principal model draft. {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
+        lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} numbered candidates detected ({item_review.get('request_item_candidate_count',item_review['candidate_count'])} possible request items; {item_review.get('context_item_candidate_count',0)} context/heading candidates); {item_review['model_reconciliation_rows']} model reconciliation rows in the principal model draft. {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
+        if "mapped_item_candidates" in item_review:lines.append(f"{item_review['mapped_item_candidates']} request candidates linked to a unique exact-source model row; {item_review['unmapped_item_candidates']} require item-level review. A row link is not a completeness finding.")
         if "observed_batch_rows" in item_review:lines.append(f"{item_review['observed_batch_rows']} batch-local model rows observed; {item_review['comparison_item_groups']} exact comparison groups. Those counts do not establish one-to-one coverage.")
     from production_gaps import production_gaps,checklist_text
     checklist=[]

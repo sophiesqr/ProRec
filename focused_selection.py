@@ -8,7 +8,7 @@ def focused_plan(full,budget=MAX_BYTES):
     requests=full["requests"]
     query=" ".join(e.text for e in requests)
     from request_item_review import numbered_items
-    item_queries=[item["text"] for item in numbered_items(requests)]
+    item_queries=[item["text"] for item in numbered_items(requests) if item.get("item_role_hint")=="request item candidate"]
     chosen_result=retrieve(query,original,budget=budget,request_queries=(item_queries+[e.text for e in requests])[:200],diversify_sources=True)
     chosen=list(chosen_result["evidence"])
     # Generic request wording can provide no useful lexical matches. In a limited

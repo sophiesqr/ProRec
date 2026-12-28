@@ -361,6 +361,80 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(review["references"][-1]["source_id"],"DOC-aaa")
         self.assertEqual(review["references"][-1]["status"],"REVIEW REQUIRED")
 
+    def test_word_automatic_numbering_preserved_as_separate_metadata(self):
+        import json,ingest
+        from docx import Document
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from word_list_markers import extract_word_markers
+        from dify_backend import encode_evidence
+        from request_item_review import numbered_request_review
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);records=root/"records";records.mkdir()
+            d=Document();d.add_heading("Definitions",1);d.add_paragraph("Fictional term means the test vendor.",style="List Number")
+            d.add_heading("Records requested",1)
+            # Independent list instance restarts at 7; respect its explicit override.
+            rootnum=d.part.numbering_part.element
+            original=next(n for n in rootnum.findall(qn("w:num")) if n.get(qn("w:numId"))=="5")
+            num=OxmlElement("w:num");num.set(qn("w:numId"),"99")
+            abstract=OxmlElement("w:abstractNumId");abstract.set(qn("w:val"),original.find(qn("w:abstractNumId")).get(qn("w:val")));num.append(abstract)
+            override=OxmlElement("w:lvlOverride");override.set(qn("w:ilvl"),"0")
+            start=OxmlElement("w:startOverride");start.set(qn("w:val"),"7");override.append(start);num.append(override);rootnum.append(num)
+            for text in ("Provide fictional contracts.","Provide fictional invoices."):
+                para=d.add_paragraph(text,style="List Number")
+                para._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val=99
+            d.add_paragraph("Bullet is not a numbered request.",style="List Bullet")
+            info=extract_word_markers(d)
+            self.assertEqual(info["markers"],{2:"1.",4:"7.",5:"8."})
+            self.assertEqual(info["section_hints"][2],"Definitions")
+            self.assertEqual(info["section_hints"][4],"Records requested")
+            d.save(records/"fictional-request.docx");(records/"records.txt").write_text("Fictional contracts and invoices.")
+            dbpath=root/"db.sqlite"
+            with ingest.connect(dbpath) as db:
+                ingest.ingest(db,records,False,"eng");ids=dict(db.execute("SELECT path,id FROM documents"))
+            result=plan(dbpath,[ids["fictional-request.docx"]],[ids["records.txt"]])
+            units={e.locator:e for e in result["requests"]}
+            self.assertEqual(units["paragraph:4"].text,"Provide fictional contracts.")
+            self.assertEqual(units["paragraph:4"].word_list_marker,"7.")
+            self.assertEqual(json.loads(encode_evidence(units["paragraph:4"]))["word_list_marker_metadata"],"7.")
+            self.assertEqual(json.loads(encode_evidence(units["paragraph:4"]))["text"],"Provide fictional contracts.")
+            from source_view import inspect_source
+            viewed=inspect_source(dbpath,records,ids["fictional-request.docx"],"paragraph:4")
+            self.assertEqual(viewed["text"],"Provide fictional contracts.")
+            self.assertEqual(viewed["word_list_marker_metadata"],"7.")
+            self.assertEqual(viewed["word_section_hint_metadata"],"Records requested")
+
+            self.assertFalse(any("list-marker" in x["locator"] for x in result["manifest"]["extraction_issues"]))
+            review=numbered_request_review(result["requests"],"")
+            self.assertEqual(review["candidate_count"],3)
+            self.assertEqual(review["context_item_candidate_count"],1)
+            self.assertEqual(review["request_item_candidate_count"],2)
+            self.assertIn("derived Word list label",review["items"][1]["marker_origin"])
+    def test_item_level_mapping_does_not_count_grouped_or_duplicate_rows(self):
+        from dify_backend import Evidence
+        from request_item_review import numbered_request_review
+        requests=[Evidence("SYN-R-A","paragraph:1","Provide fictional invoices.","1."),
+                  Evidence("SYN-R-B","paragraph:1","Provide fictional contracts.","1."),
+                  Evidence("SYN-R-B","paragraph:2","Provide fictional payments.","2.")]
+        header="| Item | Requested records | Status | Supporting evidence |\n|---|---|---|---|\n"
+        draft=header+"| 1 | All records | Partial | SYN-R-A, paragraph:1; SYN-R-B, paragraph:1 |\n| 1 | Fictional contracts | Partial | SYN-R-B, paragraph:1 |\n| 2 | Fictional payments | Not found | SYN-R-B, paragraph:2 |\n| 2 | Fictional payments | Partial | SYN-R-B, paragraph:2 |"
+        review=numbered_request_review(requests,draft)
+        self.assertEqual(review["mapped_item_candidates"],1)
+        self.assertEqual(review["unmapped_item_candidates"],2)
+        self.assertGreaterEqual(review["ambiguous_model_rows"],3)
+        self.assertIn("review required",review["items"][0]["model_mapping_status"])
+        self.assertIn("Exact source",review["items"][1]["model_mapping_status"])
+        self.assertIn("review required",review["items"][2]["model_mapping_status"])
+
+    def test_word_numbering_affected_by_nested_table_is_not_guessed(self):
+        from docx import Document
+        from word_list_markers import extract_word_markers
+        d=Document();d.add_paragraph("Fictional item",style="List Number")
+        d.add_table(rows=1,cols=1).cell(0,0).paragraphs[0].style="List Number"
+        d.add_paragraph("Another fictional item",style="List Number")
+        info=extract_word_markers(d)
+        self.assertEqual(info["markers"],{});self.assertGreaterEqual(info["unresolved_numbered_paragraphs"],2)
+
     def test_numbered_request_candidates_flag_grouped_rows_and_limited_display(self):
         from dify_backend import Evidence
         from request_item_review import numbered_request_review
@@ -378,7 +452,7 @@ class HybridTest(unittest.TestCase):
         ledger={"limited_cross_group_draft":{"report":draft,"coverage":{"selected_units":2,"total_units":55}},"strict_extraction_coverage_gate":False,"request_item_review":review,"manifest":{"documents":[],"production_units":55}}
         report=report_text(ledger)
         self.assertIn("REQUEST ITEM COVERAGE CHECK",report)
-        self.assertIn("3 explicitly numbered request candidates detected; 1 model reconciliation rows",report)
+        self.assertIn("3 numbered candidates detected (3 possible request items; 0 context/heading candidates); 1 model reconciliation rows",report)
         self.assertIn("Overall request fulfillment remains undetermined",report)
         book=load_workbook(io.BytesIO(evidence_workbook(ledger)),read_only=True)
         self.assertEqual(len(list(book["Numbered request candidates"].values)),4)

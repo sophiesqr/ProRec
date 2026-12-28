@@ -87,15 +87,24 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
         name,status=doc
         rows=db.execute("SELECT locator,method,status,text FROM units WHERE doc_id=? AND locator=?",(source_id,locator)).fetchall()
         page_match=PDF_LOCATOR.fullmatch(locator)
-        layout_data={}
+        layout_data={};word_marker={}
+        paragraph_match=re.fullmatch(r"(paragraph:[1-9]\d{0,6})(?:/part:[1-9]\d{0,4})?",locator)
+        if paragraph_match:
+            meta=db.execute("SELECT text FROM units WHERE doc_id=? AND locator=? AND method='metadata' AND status='ok'",(source_id,paragraph_match[1]+"/list-marker")).fetchone()
+            if meta:
+                try:
+                    item=json.loads(meta[0]);label=item.get("word_list_marker");section=item.get("word_section_hint")
+                    if isinstance(label,str) and 0<len(label)<=80:
+                        word_marker={"word_list_marker_metadata":label,"word_section_hint_metadata":section[:160] if isinstance(section,str) else None}
+                except (ValueError,TypeError,AttributeError):pass
         if page_match:
             metadata=db.execute("SELECT text FROM units WHERE doc_id=? AND locator=? AND method='metadata'",(source_id,"page:"+page_match[1]+"/layout")).fetchone()
             if metadata:
                 try:layout_data=json.loads(metadata[0])
                 except (ValueError,TypeError):layout_data={"mask_overflow":True}
-        if not rows and page_match and "/part:" not in locator:
-            # A large page can be split into extracted units; retain actual page identity.
-            stem="page:"+page_match[1]+"/part:"
+        if not rows and "/part:" not in locator and not locator.endswith("/layout"):
+            # Parent locator may span stored split units, including DOCX paragraphs.
+            stem=locator+"/part:"
             rows=db.execute("SELECT locator,method,status,text FROM units WHERE doc_id=? AND substr(locator,1,?)=? ORDER BY id",(source_id,len(stem),stem)).fetchall()
         if not rows:raise ValueError("The cited locator is not in the extraction index")
     path=records_dir/name
@@ -148,6 +157,7 @@ def inspect_source(db_path,records_dir,source_id,locator,quote="",*,allow_ocr=Tr
                 # Do not return an entire native PDF text layer; it may contain visually
                 # obscured/redacted content. The rendered image is the original visual page.
                 return result
+    result.update(word_marker)
     result.update(kind="extracted_unit",text=text[:MAX_EXTRACT],text_truncated=len(text)>MAX_EXTRACT,
                   highlight_count=0,highlight_status=("Exact extracted text match; inspect the source and its format." if result["quote_matches_extracted_text"] else "No exact extracted text match." if quote else "Showing the cited extracted unit. This is not the document's visual rendering."))
     return result

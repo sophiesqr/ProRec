@@ -132,7 +132,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     primary_draft=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report")
     ledger["status_consistency_review"]=review_statuses(primary_draft)
     from request_item_review import numbered_request_review
-    ledger["request_item_review"]=numbered_request_review(p["requests"],primary_draft,[e for b in original_batches for e in b])
+    ledger["request_item_review"]=numbered_request_review(p["requests"],primary_draft,[e for b in original_batches for e in b],source_names,[(f"Batch {i}",b["report"]) for i,b in enumerate(ledger["batches"],1) if b.get("report")] if batch_only_mode else ())
     from production_gaps import production_gaps
     ledger["production_gap_review"]=production_gaps(primary_draft,limited=not bool(ledger["global_report_candidate"]) or not ledger["strict_extraction_coverage_gate"])
     from evidence_relationships import relationships
