@@ -24,9 +24,9 @@ HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
 ORIGIN = "https://" + HOST
 
 SESSION_TTL = 900
-MAX_SESSIONS = 4
 MAX_UPLOAD = 350 * 1024 * 1024
 MAX_TOTAL = 350 * 1024 * 1024
+MAX_ACTIVE_WORKSPACES = 4
 
 sessions = {}
 lock = threading.RLock()
@@ -100,6 +100,10 @@ class CloudWorkspace(prorec.base.Workspace):
     def new(self, mode, confirmed, hypothetical=False, database=None):
         if mode == "database":
             raise ValueError("Database mode is unavailable online.")
+        with lock:
+            active = sum(bool(s["workspace"].jobs) for s in sessions.values())
+            if not self.jobs and active >= MAX_ACTIVE_WORKSPACES:
+                raise ValueError("Analysis workspaces are busy. You can still explore ProRec; retry creating an investigation later.")
         if len(self.jobs) >= 5:
             raise ValueError("Cloud investigation limit reached.")
         return super().new(mode, confirmed, hypothetical, database)
@@ -217,9 +221,6 @@ class Gateway(BaseHTTPRequestHandler):
             if session is None:
                 if method != "GET" or path != "/":
                     return self.reject(403, "Open the ProRec homepage first.")
-
-                if len(sessions) >= MAX_SESSIONS:
-                    return self.reject(503, "Demo is busy. Please try again later.")
 
                 sid = secrets.token_urlsafe(32)
                 workspace = CloudWorkspace(
