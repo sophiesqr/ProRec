@@ -1,0 +1,243 @@
+
+import os
+import time
+import secrets
+import shutil
+import tempfile
+import threading
+import subprocess
+import sys
+
+from pathlib import Path
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+import prorec_app_v393 as prorec
+
+ROOT = Path(__file__).resolve().parent
+PORT = int(os.environ.get("PORT", "10000"))
+HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
+ORIGIN = "https://" + HOST
+
+SESSION_TTL = 3600
+MAX_SESSIONS = 4
+MAX_UPLOAD = 10 * 1024 * 1024
+MAX_TOTAL = 40 * 1024 * 1024
+
+sessions = {}
+lock = threading.RLock()
+
+NOTICE = """
+<div style="background:#fff8eb;border:1px solid #d6b477;
+padding:16px;margin:16px;border-radius:8px;color:#40331e">
+<strong>ProRec Cloud | Experimental Public Alpha</strong>
+<p>This application may produce incomplete or inaccurate results.
+All findings must be independently verified against original records.
+ProRec does not provide legal advice or establish legal violations.</p>
+<p>Upload only public, non-sensitive records. Do not upload confidential,
+privileged, sealed, or sensitive personal information.</p>
+<p>Workspaces are temporary. Download your reports before leaving.</p>
+</div>
+"""
+
+
+class CloudWorkspace(prorec.base.Workspace):
+
+    def __init__(self, root):
+        super().__init__(root)
+
+        for source in ROOT.glob("*.py"):
+            target = self.root / source.name
+            if not target.exists():
+                shutil.copy2(source, target)
+
+    def new(self, mode, confirmed, hypothetical=False, database=None):
+        if mode == "database":
+            raise ValueError("Database mode is unavailable online.")
+        if len(self.jobs) >= 5:
+            raise ValueError("Cloud investigation limit reached.")
+        return super().new(mode, confirmed, hypothetical, database)
+
+    def upload(self, jid, name, length, stream):
+        with self.lock:
+            total = sum(j["bytes"] for j in self.jobs.values())
+            if length > MAX_UPLOAD or total + length > MAX_TOTAL:
+                raise ValueError("Cloud upload limit exceeded.")
+            return super().upload(jid, name, length, stream)
+
+
+def cleanup():
+    while True:
+        time.sleep(60)
+
+        with lock:
+            for sid, session in list(sessions.items()):
+                workspace = session["workspace"]
+
+                with workspace.lock:
+                    busy = any(
+                        j["state"] in ("queued", "ingesting", "reporting")
+                        or j["uploading_file"]
+                        for j in workspace.jobs.values()
+                    )
+
+                expired = time.monotonic() - session["last"] > SESSION_TTL
+
+                if expired and not busy and session["active"] == 0:
+                    shutil.rmtree(workspace.root, ignore_errors=True)
+                    del sessions[sid]
+
+
+class Gateway(BaseHTTPRequestHandler):
+
+    def log_message(self, *args):
+        pass
+
+    def reject(self, status, message):
+        body = message.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def route(self, method):
+        path = urlsplit(self.path).path
+
+        if path == "/health":
+            return self.reject(200, "OK")
+
+        if not HOST or self.headers.get("Host") != HOST:
+            return self.reject(403, "Invalid host.")
+
+        if self.headers.get("Sec-Fetch-Site") == "cross-site":
+            return self.reject(403, "Cross-site requests prohibited.")
+
+        if self.headers.get("Origin", ORIGIN) != ORIGIN:
+            return self.reject(403, "Invalid origin.")
+
+        if method == "POST" and self.headers.get("Origin") != ORIGIN:
+            return self.reject(403, "Same-origin request required.")
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.reject(400, "Invalid request length.")
+
+        if length < 0 or length > MAX_UPLOAD:
+            return self.reject(413, "Request exceeds cloud limits.")
+
+        if self.headers.get("Transfer-Encoding"):
+            return self.reject(400, "Chunked requests are unsupported.")
+
+        cookies = SimpleCookie()
+
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return self.reject(400, "Invalid session cookie.")
+
+        sid = cookies["prorec_session"].value if "prorec_session" in cookies else ""
+        fresh = False
+
+        with lock:
+            session = sessions.get(sid)
+
+            if session is None:
+                if method != "GET" or path != "/":
+                    return self.reject(403, "Open the ProRec homepage first.")
+
+                if len(sessions) >= MAX_SESSIONS:
+                    return self.reject(503, "Demo is busy. Please try again later.")
+
+                sid = secrets.token_urlsafe(32)
+                workspace = CloudWorkspace(
+                    Path(tempfile.mkdtemp(prefix="prorec-cloud-"))
+                )
+
+                session = {
+                    "workspace": workspace,
+                    "last": time.monotonic(),
+                    "active": 0,
+                    "request_lock": threading.RLock()
+                }
+
+                sessions[sid] = session
+                fresh = True
+
+            session["last"] = time.monotonic()
+            session["active"] += 1
+
+        workspace = session["workspace"]
+        Parent = prorec.handler(workspace)
+
+        class CloudHandler(Parent):
+
+            def send_response(inner, code, message=None):
+                super().send_response(code, message)
+
+                if fresh:
+                    inner.send_header(
+                        "Set-Cookie",
+                        "prorec_session=" + sid +
+                        "; Path=/; Secure; HttpOnly; SameSite=Strict"
+                    )
+
+            def send_data(inner, status, body, ctype):
+                if path == "/" and ctype.startswith("text/html"):
+                    page = body.decode("utf-8")
+                    page = page.replace(
+                        "</body>", NOTICE + "</body>"
+                    ) if "</body>" in page else page + NOTICE
+                    body = page.encode("utf-8")
+
+                super().send_data(status, body, ctype)
+
+        try:
+            with session["request_lock"]:
+                local_origin = (
+                    "http://127.0.0.1:" +
+                    str(self.server.server_port)
+                )
+
+                self.headers.replace_header("Host", local_origin[7:])
+
+                if "Origin" in self.headers:
+                    self.headers.replace_header("Origin", local_origin)
+
+                original_class = self.__class__
+
+                try:
+                    self.__class__ = CloudHandler
+                    self.dispatch(method)
+                finally:
+                    self.__class__ = original_class
+
+        finally:
+            with lock:
+                session["active"] -= 1
+                session["last"] = time.monotonic()
+
+
+if __name__ == "__main__":
+    if not HOST:
+        raise RuntimeError("RENDER_EXTERNAL_HOSTNAME is required.")
+
+    threading.Thread(target=cleanup, daemon=True).start()
+
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Gateway)
+
+    print(
+        f"ProRec Cloud Public Alpha running on port {PORT}",
+        flush=True
+    )
+
+    server.serve_forever()
