@@ -41,6 +41,10 @@ def report_text(ledger):
         from report_consistency import qualify_statuses
         display=qualify_statuses(display,[f for f in consistency])
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
+    from production_gaps import production_gaps,checklist_text
+    if ledger.get("global_report_candidate") or limited.get("report"):
+        gap_review=ledger.get("production_gap_review") or production_gaps(draft,limited=not bool(ledger.get("global_report_candidate")) or ledger.get("strict_extraction_coverage_gate") is False)
+        lines.extend(checklist_text(gap_review))
     lines.extend([display,""])
     if consistency:
         lines.append("## Request-status consistency review")

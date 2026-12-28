@@ -99,6 +99,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     from report_consistency import review_statuses
     primary_draft=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report")
     ledger["status_consistency_review"]=review_statuses(primary_draft)
+    from production_gaps import production_gaps
+    ledger["production_gap_review"]=production_gaps(primary_draft,limited=not bool(ledger["global_report_candidate"]) or not ledger["strict_extraction_coverage_gate"])
     from discovery_inventory import discover
     ledger["discovery_inventory"]=discover([e for b in p["batches"] for e in b])
     from event_timelines import timelines

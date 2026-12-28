@@ -324,13 +324,28 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(r["count"],6)
         self.assertEqual(r["unresolved"],1)
         self.assertEqual(r["references"][3]["source_id"],"nonexistent.pdf")
-        draft="## 1. Summary\n- **Request 3 — Voucher**: PARTIALLY PRODUCED. Only context.\n| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties | Supporting evidence |\n|---|---|---|---|---|---|---|\n| 3 | voucher and proof | **PARTIALLY PRODUCED** | correspondence is related context | Neither voucher nor proof of payment is attached. | Verify | citation |"
+        draft="## 1. Summary\n- **Request 3 — Voucher:** **PARTIALLY PRODUCED.** Only context.\n| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties | Supporting evidence |\n|---|---|---|---|---|---|---|\n| 3 | voucher and proof | **PARTIALLY PRODUCED** | correspondence is related context | Neither voucher nor proof of payment is attached. | Verify | citation |"
         findings=review_statuses(draft)
         self.assertEqual(len(findings),1)
         text=report_text({"global_report_candidate":draft,"status_consistency_review":findings})
         self.assertIn("Related records only; requested components not identified (review)",text)
         self.assertIn("Request-status consistency review",text)
         self.assertNotIn("| **PARTIALLY PRODUCED** |",text)
+        self.assertNotIn("**PARTIALLY PRODUCED.**",text)
+        self.assertIn("Related reference only",text)
+        self.assertIn("Production gaps and follow-up checklist",text)
+    def test_production_gap_checklist_levels_and_scope(self):
+        from production_gaps import production_gaps,checklist_text
+        rows=["| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties | Supporting evidence |","|---|---|---|---|---|---|---|"]
+        for i,status in enumerate(["NOT PRODUCED","REFERENCE ONLY","INCOMPLETE RECORD","PARTIAL ANSWER","PARTIALLY PRODUCED","UNCLEAR","FULLY PRODUCED"],1):
+            rows.append(f"| {i} | Fictional record {i} | {status} | context | "+("None" if i==7 else "specific missing component")+" | "+("None" if i==7 else "check original")+" | SYN-P, page:1 |")
+        result=production_gaps("\n".join(rows),limited=True)
+        self.assertEqual([g["level"] for g in result["groups"]],["missing","reference","incomplete","partial_answer","partial","review"])
+        self.assertEqual(sum(len(g["items"]) for g in result["groups"]),6)
+        self.assertIn("no global absence conclusions",result["scope"])
+        self.assertIn("Sources: SYN-P, page:1",checklist_text(result))
+        self.assertTrue(production_gaps("Unstructured findings")["unparsed"])
+        self.assertEqual(checklist_text(production_gaps("Unstructured findings")),[])
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

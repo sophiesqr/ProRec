@@ -42,7 +42,7 @@ def blocks(text):
         if not line:continue
         if line=="END OF LEXAUDIT REPORT":continue
         heading=re.match(r"^(#{1,6})\s+(.+)",line)
-        if heading:yield ("heading",heading[2]);continue
+        if heading:yield ("heading" if len(heading[1])<=2 else "subheading",heading[2]);continue
         if line in APPENDIX_HEADINGS:yield ("heading",line.title());continue
         if line in SUBHEADINGS:yield ("subheading",line.title());continue
         if re.fullmatch(r"\*\*[^*]+\*\*\s*:?",line):yield ("subheading",line.strip("*").rstrip(":"));continue
@@ -96,9 +96,9 @@ def section_layout(sec,landscape):
     sec.header_distance=sec.footer_distance=Inches(.28)
 
 def configure(d):
-    for name,size,color in [("Normal",10.5,INK),("Title",23,NAVY),("Heading 1",15,NAVY),("Heading 2",12,TEAL),("List Bullet",10.5,INK),("List Paragraph",10.5,INK)]:
-        style=d.styles[name];style.font.name="Aptos";style.font.size=Pt(size);style.font.color.rgb=RGBColor.from_string(color)
-        pf=style.paragraph_format;pf.space_after=Pt(5);pf.line_spacing=1.08
+    for name,size,color in [("Normal",11.5,INK),("Title",23,NAVY),("Heading 1",14,NAVY),("Heading 2",12,TEAL),("List Bullet",11.5,INK),("List Paragraph",11.5,INK)]:
+        style=d.styles[name];style.font.name="Times New Roman" if name in ("Normal","List Bullet","List Paragraph") else "Aptos";style.font.size=Pt(size);style.font.color.rgb=RGBColor.from_string(color)
+        pf=style.paragraph_format;pf.space_after=Pt(6);pf.line_spacing=1.12
         if name.startswith("Heading"):pf.space_before=Pt(11);pf.keep_with_next=True
     sec=d.sections[0];section_layout(sec,False)
     header=sec.header.paragraphs[0];header.alignment=WD_ALIGN_PARAGRAPH.RIGHT
@@ -135,12 +135,13 @@ def table(d,rows,aliases,landscape):
         for j,value in enumerate(values):
             c=row.cells[j];c.width=Inches(available*weights[j]);c.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.TOP
             if idx==0:shade(c,NAVY)
+            elif first=="date" and j==0:shade(c,"E2EEF2")
             elif idx%2==0:shade(c,"F2F6F8")
             p=c.paragraphs[0];p.paragraph_format.space_after=Pt(3);p.paragraph_format.space_before=Pt(3);p.paragraph_format.line_spacing=1.0
             if idx==0:
                 value=display_column(value,aliases)
-            inline(p,value,aliases,bold=idx==0,color="FFFFFF" if idx==0 else INK)
-            for r in p.runs:r.font.size=Pt(8.5 if n>=6 else 9.5)
+            inline(p,value,aliases,bold=idx==0 or (first=="date" and j==0),color="FFFFFF" if idx==0 else TEAL if first=="date" and j==0 else INK)
+            for r in p.runs:r.font.name="Aptos";r.font.size=Pt(9 if n>=6 else 10)
     return t
 
 def render_docx(text,source_names=None):
@@ -208,12 +209,12 @@ def render_pdf(text,source_names=None):
             prefix="• " if kind=="bullet" else ""
             parts.append(f"<{tag}>"+markup(prefix+value,aliases)+f"</{tag}>")
     if parts:sections.append((landscape,"".join(parts)))
-    css="""body {font-family:sans-serif;font-size:10pt;color:#263341;margin:0;font-variant-ligatures:none;font-feature-settings:"liga" 0;}
-    h1{font-size:21pt;color:#20334c;margin-bottom:7pt}
-    h2{font-size:14pt;color:#20334c;margin-top:10pt;margin-bottom:5pt}
-    h3{font-size:12pt;color:#205d62;margin-top:7pt;margin-bottom:4pt}
+    css="""body {font-family:serif;font-size:11pt;color:#263341;margin:0;font-variant-ligatures:none;font-feature-settings:"liga" 0;}
+    h1{font-family:sans-serif;font-size:21pt;color:#20334c;margin-bottom:7pt}
+    h2{font-family:sans-serif;font-size:14pt;color:#20334c;margin-top:10pt;margin-bottom:5pt}
+    h3{font-family:sans-serif;font-size:12pt;color:#205d62;margin-top:7pt;margin-bottom:4pt}
     p{margin:0 0 5pt 0;line-height:1.15}
-    table{border-collapse:collapse;width:100%;font-size:8pt;margin:4pt 0 9pt 0}
+    table{font-family:sans-serif;border-collapse:collapse;width:100%;font-size:8pt;margin:4pt 0 9pt 0}
     th{background-color:#dce9f1;color:#20334c;font-weight:bold;padding:4pt;border:1px solid #b4c0ca;vertical-align:top}
     td{padding:4pt;border:1px solid #b4c0ca;vertical-align:top}
     tr:nth-child(odd){background-color:#f2f6f8}"""

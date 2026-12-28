@@ -39,5 +39,5 @@ def qualify_statuses(draft,findings):
         value=value.replace(row,replaced,1)
         number=re.escape(item["request_item"].strip("* "))
         # Match a request-specific summary label without altering unrelated status labels.
-        value=re.sub(r"(?im)(^[-*]?\s*\*\*?Request\s+"+number+r"\b[^\n]*?:\s*)(?:\*\*)?PARTIALLY PRODUCED(?:\*\*)?(?=\s|[.!*]|$)",r"\1"+item["display_status"],value)
+        value=re.sub(r"(?im)(^[ \t]*[-*]?[ \t]*(?:\*\*)?Request[ \t]+"+number+r"\b[^:\n]*:[ \t]*(?:\*\*)?[ \t]*)(?:\*\*)?PARTIALLY PRODUCED([.!])?(?:\*\*)?(?=[ \t.!*]|$)",lambda m:m[1]+"**"+item["display_status"]+"**"+(m[2] or ""),value)
     return value

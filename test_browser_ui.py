@@ -212,7 +212,9 @@ class BrowserUI(unittest.TestCase):
                 elif path=="/ai/status":route.fulfill(json={"state":"complete"})
                 elif path=="/ai/result":route.fulfill(json={"global_report_candidate":"## Executive Summary\nSynthetic guided finding\n| Item | Status |\n|---|---|\n| CN-100 | Review |",
                     "global_status":"SINGLE BATCH DRAFT","manifest":{"documents":[{"id":"SYN-P","path":"production.txt"}]},
-                    "report_coverage":{"not_considered_files":0,"partial_or_flagged_files":0}})
+                    "report_coverage":{"not_considered_files":0,"partial_or_flagged_files":0},
+                    "production_gap_review":{"scope":"Fictional verification required","groups":[{"level":"missing","title":"Requested records not identified","items":[{"item":"3","requested":"Voucher","gap":"No voucher identified","question":"Verify original","citations":"SYN-P, line:1"}]}]},
+                    "event_timelines":{"scope":"Fictional chronology","underlying_events":[{"date":"2026-01-01","event":"Contract","context":"Source context","source_id":"SYN-P","locator":"line:1"}]}})
                 else:route.abort()
             page.route("https://test.invalid/**",reply)
             page.goto("https://test.invalid/guided")
@@ -240,6 +242,10 @@ class BrowserUI(unittest.TestCase):
             page.locator("#run").click()
             expect(page.locator("#report-card")).to_be_visible()
             expect(page.locator("#report")).to_contain_text("Synthetic guided finding")
+            expect(page.locator("#gaps")).to_contain_text("Requested records not identified")
+            expect(page.locator("#gaps")).to_contain_text("production.txt, line:1")
+            page.get_by_text("Underlying events (1)",exact=True).click()
+            expect(page.locator(".chronology")).to_contain_text("2026-01-01")
             expect(page.locator("#report table")).to_have_count(1)
             expect(page.locator("#word")).to_be_enabled()
             self.assertEqual(len(executions),1)
