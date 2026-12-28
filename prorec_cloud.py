@@ -540,8 +540,14 @@ class Gateway(BaseHTTPRequestHandler):
                             return inner.js(409,{"error":"AI investigation already started"})
                         try:
                             ai_guard.check(payload.get("operator_secret"),payload.get("approved_calls"),payload.get("consent"))
-                        except ValueError:
-                            return inner.js(403,{"error":"Operator authorization, explicit consent and available workflow allowance required"})
+                        except ValueError as e:
+                            # Guard checks the secret first; cost availability is only
+                            # disclosed to a correctly authorized operator.
+                            return inner.js(403,{"error":str(e)})
+                        if not os.environ.get("DIFY_API_KEY") or os.environ.get("DIFY_API_URL","").rstrip("/")!="https://api.dify.ai/v1":
+                            return inner.js(400,{"error":"Live AI is not configured on this service; no workflow call was made."})
+                        if payload.get("mode","full")=="full" and payload.get("approved_calls",1)>1 and not os.environ.get("DIFY_SYNTHESIS_API_KEY"):
+                            return inner.js(400,{"error":"Multi-batch synthesis is not configured. Choose the explicitly limited focused initial review; no workflow call was made."})
                         from guarded_investigation import execute
                         if not analysis_slot.acquire(blocking=False):
                             return inner.js(409,{"error":"Another analysis or export is running"})
@@ -597,6 +603,9 @@ class Gateway(BaseHTTPRequestHandler):
                                     doc["suggested_role"]="request" if role=="request" else "production"
                         return inner.js(200,result)
                     result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"])
+                    # Configuration availability only; never return credential values or allowance before operator authentication.
+                    result["workflow_configured"]=bool(os.environ.get("DIFY_API_KEY") and os.environ.get("DIFY_API_URL","").rstrip("/")=="https://api.dify.ai/v1")
+                    result["synthesis_configured"]=bool(os.environ.get("DIFY_SYNTHESIS_API_KEY"))
                     return inner.js(200,result)
                 except (ValueError,TypeError,KeyError,OSError,sqlite3.Error):
                     return inner.js(400,{"error":"Unable to prepare investigation; verify document roles and extraction status"})

@@ -19,6 +19,7 @@ def preflight(db_path,request_ids,production_ids,*,uploaded_names=None):
         full=False
     eligible=bool(p["batches"]) and not m["unassigned_ids"] and not m["production_ids_without_text"] and not m["request_ids_without_text"] and not m["unindexed_uploads"] and not m["extraction_issues"] and all(d["status"]=="complete" for d in m["documents"])
     n=len(p["batches"])
+    large_full=10<n<=29
     focused=None
     if n>1 and not m["unassigned_ids"]:
         from focused_selection import focused_plan
@@ -27,13 +28,14 @@ def preflight(db_path,request_ids,production_ids,*,uploaded_names=None):
             f=fp["focus_selection"]
             focused={k:f[k] for k in ("selected_units","total_units","omitted_units","selected_files","total_production_files","scope")}
             focused["approved_calls"]=1
-    return {"focused_review":focused,"analysis_mode":"direct" if full else "grouped with limited cross-group draft",
-            "maximum_planned_workflow_calls":(n+int(n>1)) if full else (2*n+1),
+    return {"focused_review":focused,"analysis_mode":"direct" if full else "all batches reviewed; one limited final synthesis" if large_full else "grouped with limited cross-group draft",
+            "large_full_review":large_full,
+            "maximum_planned_workflow_calls":(n+int(n>1)) if full else (n+1 if large_full else 2*n+1),
             "manifest":m,"strict_extraction_preflight":eligible,"usable_evidence_preflight":bool(p["batches"]) and not m["unassigned_ids"],"extraction_gate_explanation":"Analysis may proceed with usable text despite extraction flags. Excluded files, pages and unresolved portions will be listed separately. No usable request or production evidence cannot support reconciliation.",
             "estimated_full_synthesis_workflow_calls":len(p["batches"])+int(len(p["batches"])>1) if full else None,"identifier_index":build_index(p["requests"],p["batches"]),
             "batch_workflow_calls":len(p["batches"]),
             "full_evidence_synthesis_fits":full,
-            "within_batch_call_limit":0<len(p["batches"])<=10,
+            "within_batch_call_limit":0<len(p["batches"])<=29,
             "external_calls_made":0,
             "execution_enabled":False,
             "warning":"Planning only. No legal findings. External AI execution is not enabled by this endpoint."}

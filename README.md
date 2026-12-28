@@ -1,6 +1,4 @@
-# ProRec | Public Records Investigation & Reconciliation
-
-**Legal AI engineering portfolio · Experimental public alpha**
+# ProRec | Public Records Investigation & Reconciliation (Experimental)
 
 [![Launch guided ProRec](https://img.shields.io/badge/Launch-guided%20ProRec-205d62)](https://prorec.onrender.com/guided) · [Interactive fictional investigation](https://sophiesqr.github.io/ProRec/) · [Advanced workbench](https://prorec.onrender.com/)
 
@@ -67,7 +65,7 @@ View [release test checklist](RELEASE_TEST.md), [hybrid validation history](HYBR
 
 ## Limitations and responsible use
 
-Use only public, non-sensitive records in the hosted alpha. Do not upload confidential, privileged, sealed or sensitive personal information. OCR, handwriting, visual redactions, signature fields and unfamiliar layouts may require original-page review. Classification, relevance and model analysis are experimental. For large productions, the main report is a marked focused presentation ranked by references in the model narrative and reconciliation; unshown details stay in the evidence workbook and ledger. Larger productions may exceed a single synthesis context or the current full-review batch limit. The guided workflow explains the limit and offers an explicitly scoped one-call focused initial review while retaining full local extraction and coverage records. This is not exhaustive and may miss material evidence. The 500-document native-text ingestion benchmark succeeded, but realistic large-production model accuracy and hosted performance remain unverified.
+Use only public, non-sensitive records in the hosted alpha. Do not upload confidential, privileged, sealed or sensitive personal information. OCR, handwriting, visual redactions, signature fields and unfamiliar layouts may require original-page review. Classification, relevance and model analysis are experimental. For large productions, the main report is a marked focused presentation ranked by references in the model narrative and reconciliation; unshown details stay in the evidence workbook and ledger. Larger productions may exceed a single synthesis context or the current full-review batch limit. For 11–29 production batches, the full-read path reads each batch once and uses one final limited synthesis, avoiding a second paid group-analysis pass. The guided workflow explains the limit and offers an explicitly scoped one-call focused initial review while retaining full local extraction and coverage records. This is not exhaustive and may miss material evidence. The 500-document native-text ingestion benchmark succeeded, but realistic large-production model accuracy and hosted performance remain unverified.
 
 No match is not proof of nonproduction; a reference is not a produced primary record. An invoice is not evidence of settlement. ProRec does not certify fulfillment, statutory compliance or wrongdoing. Independent source and legal verification is required.
 

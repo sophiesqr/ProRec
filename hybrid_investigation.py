@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None,focus_mode=False):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False):
     p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     original_batches=p["batches"]
@@ -23,7 +23,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         try:
             packet([e for b in p["batches"] for e in b])
         except ValueError:
-            if not max_group_runs: raise
+            if not max_group_runs and not large_full_mode: raise
             grouped=True
         if not grouped: synthesis=SynthesisClient(authorized=authorized)
         else: SynthesisClient(authorized=authorized)
@@ -59,6 +59,20 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     elif len(p["batches"])==1 and ledger["all_planned_batches_reported"]:
         ledger["global_report_candidate"]=results[0]["report"]
         ledger["global_status"]="SINGLE BATCH DRAFT - SOURCE AND FACTUAL REVIEW REQUIRED"
+    elif grouped and large_full_mode and ledger["all_planned_batches_reported"]:
+        # Preserve every completed batch draft. Treat each as unverified context for
+        # one bounded selected-evidence synthesis, avoiding another paid group pass.
+        from cross_group_synthesis import synthesize_selected
+        group_execution={"groups":[{"group":i,"status":"succeeded","result":{"report":b["report"]}}
+                                    for i,b in enumerate(ledger["batches"],1)],"all_groups_reported":True,
+                         "planned_groups":len(ledger["batches"]),"scope":"Each group is an original completed batch draft; no separate group model calls made."}
+        ledger["group_execution"]=group_execution
+        try:
+            notify("limited cross-group synthesis",len(results))
+            ledger["limited_cross_group_draft"]=synthesize_selected(p["requests"],p["batches"],group_execution,authorized=authorized,source_names=source_names)
+            ledger["global_status"]="ALL BATCHES REVIEWED — FINAL SYNTHESIS LIMITED TO SELECTED ORIGINAL EVIDENCE"
+        except (ValueError,WorkflowError):
+            ledger["global_status"]="ALL BATCHES REVIEWED — FINAL SYNTHESIS BLOCKED; BATCH-LOCAL FINDINGS ONLY"
     elif grouped and ledger["all_planned_batches_reported"]:
         from hierarchical_execution import execute_groups
         try:

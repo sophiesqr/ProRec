@@ -41,7 +41,7 @@ def packet(items,*,request=False):
 class DifyClient:
     def __init__(self, *, authorized=False, max_runs=1):
         if not authorized: raise ValueError("Explicit authorization for external transfer and possible charges required")
-        if not isinstance(max_runs,int) or not 1<=max_runs<=10: raise ValueError("Run limit must be 1-10")
+        if not isinstance(max_runs,int) or not 1<=max_runs<=29: raise ValueError("Run limit must be 1-29; explicit operator cost authorization required")
         if os.environ.get("DIFY_API_URL","").rstrip("/")!=BASE: raise ValueError("Unexpected Dify endpoint")
         self._key=os.environ.get("DIFY_API_KEY")
         if not self._key: raise ValueError("Missing DIFY_API_KEY")

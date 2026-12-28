@@ -131,11 +131,13 @@ async function prepare(){
  const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
  try{const p=await api("/ai/preflight",selection);$("plan").hidden=false;
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
- prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n?{...selection,mode:"full",approved_calls:n}:null;
- focusPrepared=focus&&p.usable_evidence_preflight?{...selection,mode:"focused",approved_calls:1,focus}:null;
+ prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n&&p.workflow_configured!==false&&(n===1||p.synthesis_configured!==false)?{...selection,mode:"full",approved_calls:n}:null;
+ focusPrepared=focus&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"focused",approved_calls:1,focus}:null;
  const issue=p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ";
- if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+". No AI calls have been made. Enter your access code and authorize the review below.";
- else if(!p.within_batch_call_limit&&batches>10)$("plan-summary").textContent=issue+"Full review requires "+batches+" production batches, above the current 10-batch limit. Choose a limited focused review of selected evidence below; your uploads are retained.";
+ if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+(p.large_full_review?" (all "+batches+" production batches, then a limited final synthesis).":".")+" No AI calls have been made. Enter your access code and authorize the review below.";
+ else if(p.workflow_configured===false)$("plan-summary").textContent="Live AI is not configured on this service. Your extracted records remain available; no AI calls made.";
+ else if(n>1&&p.synthesis_configured===false&&focusPrepared)$("plan-summary").textContent="The full review needs multi-batch synthesis configuration. A one-call focused initial review is available; your uploads remain intact.";
+ else if(!p.within_batch_call_limit&&batches>29)$("plan-summary").textContent=issue+"Full review requires "+batches+" production batches, above the current 29-batch limit. Choose a limited focused review of selected evidence below; your uploads are retained.";
  else $("plan-summary").textContent=issue+"AI analysis is not ready: confirm the request and production roles and usable extracted text. Planned batches: "+(batches??"unknown")+". No AI calls made.";
  $("focus-option").hidden=!focusPrepared;$("focus-summary").hidden=!focusPrepared;
  if(focusPrepared)$("focus-summary").textContent="Focused initial review will analyze "+focus.selected_units+" of "+focus.total_units+" evidence units across "+focus.selected_files+" of "+focus.total_production_files+" production files. Omitted evidence remains indexed; this pass cannot establish global absence or completeness.";

@@ -94,6 +94,10 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(status,200)
                 self.assertIn(b"Captured 38 of 38 cited source units",body)
                 self.assertEqual(len(cloud.sessions),before)
+                fresh_status,fresh_headers,fresh_page=call("/guided")
+                self.assertEqual(fresh_status,200)
+                self.assertIn("Set-Cookie",fresh_headers)
+                self.assertIn(b"Investigate your records.",fresh_page)
                 status,headers,body=call("/")
                 self.assertEqual(status,200)
                 cookie=headers["Set-Cookie"].split(";")[0]

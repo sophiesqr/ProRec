@@ -380,14 +380,14 @@ class HybridTest(unittest.TestCase):
                 db.execute("INSERT INTO units VALUES(1,'SYN-R','line:1','Produce the executed contract CN-123 and payment support.','ok','native')")
                 for i,sid in enumerate(ids):
                     db.execute("INSERT INTO documents VALUES(?,?,?,1)",(sid,sid+".txt","complete"))
-                    for page in range(1,8):
-                        text=("CN-123 authorized amount 18000. " if i==21 and page==7 else "Unrelated fictional reading. ")+("supporting record "*650)
+                    for page in range(1,16):
+                        text=("CN-123 authorized amount 18000. " if i==21 and page==15 else "Unrelated fictional reading. ")+("supporting record "*650)
                         db.execute("INSERT INTO units(doc_id,locator,text,status,method) VALUES(?,?,?,?,?)",(sid,f"page:{page}",text,"ok","native"))
             preview=preflight(path,["SYN-R"],ids)
-            self.assertGreater(preview["batch_workflow_calls"],10);self.assertFalse(preview["within_batch_call_limit"])
+            self.assertGreater(preview["batch_workflow_calls"],29);self.assertFalse(preview["within_batch_call_limit"])
             focused=preview["focused_review"];self.assertEqual(focused["approved_calls"],1)
             self.assertLess(focused["selected_units"],focused["total_units"])
-            report="Prioritized fictional finding [Source: SYN-P-21 | Locator: page:7]"
+            report="Prioritized fictional finding [Source: SYN-P-21 | Locator: page:15]"
             guard=ExecutionGuard(1)
             with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"reconcile",return_value={"report":report}) as model:
                 with self.assertRaises(ValueError):execute(path,["SYN-R"],ids,Path(folder)/"full.json",guard=guard,secret="x"*32,consent=True,approved_calls=1)
@@ -399,6 +399,36 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(len(l["manifest"]["focused_selection"]["omitted_sources"]),focused["omitted_units"])
             self.assertIn("FOCUSED INITIAL REVIEW",report_text(l))
             self.assertIn("NOT GLOBAL FINDINGS",report_text(l))
+            self.assertEqual(guard.remaining,0)
+    def test_large_full_review_reads_every_batch_once_then_one_limited_synthesis(self):
+        from guarded_investigation import execute
+        from execution_guard import ExecutionGuard
+        from browser_preflight import preflight
+        from dify_backend import DifyClient
+        from dify_synthesis import SynthesisClient
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"test.db";ids=[f"SYN-P-{i:02}" for i in range(22)]
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.execute("INSERT INTO documents VALUES('SYN-R','request.txt','complete',1)")
+                db.execute("INSERT INTO units VALUES(1,'SYN-R','line:1','Produce contract CN-123 and supporting invoice.','ok','native')")
+                for i,sid in enumerate(ids):
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1)",(sid,sid+".txt","complete"))
+                    for page in range(1,8):
+                        text=("CN-123 invoice reference. " if i==21 and page==7 else "Fictional context. ")+("supporting record "*650)
+                        db.execute("INSERT INTO units(doc_id,locator,text,status,method) VALUES(?,?,?,?,?)",(sid,f"page:{page}",text,"ok","native"))
+            preview=preflight(path,["SYN-R"],ids)
+            n=preview["batch_workflow_calls"]
+            self.assertGreater(n,10);self.assertLessEqual(n,29);self.assertTrue(preview["large_full_review"]);self.assertEqual(preview["maximum_planned_workflow_calls"],n+1)
+            guard=ExecutionGuard(n+1)
+            def report(requests,production):return {"report":f"Batch-local fictional lead [Source: {production[0].source_id} | Locator: {production[0].locator}]"}
+            with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","DIFY_SYNTHESIS_API_KEY":"mock-synthesis","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"reconcile",side_effect=report) as batch,patch.object(SynthesisClient,"synthesize",return_value={"report":"Limited synthesis [Source: SYN-P-21 | Locator: page:7]"}) as synthesis:
+                l=execute(path,["SYN-R"],ids,Path(folder)/"full.json",guard=guard,secret="x"*32,consent=True,approved_calls=n+1)
+                self.assertEqual(batch.call_count,n);synthesis.assert_called_once()
+            self.assertTrue(l["all_planned_batches_reported"]);self.assertEqual(l["manifest"]["production_units"],l["manifest"]["planned_units"])
+            self.assertIsNone(l["global_report_candidate"])
+            self.assertIn("FINAL SYNTHESIS LIMITED",l["global_status"])
+            self.assertEqual(l["limited_cross_group_draft"]["citation_review"]["unresolved"],0)
             self.assertEqual(guard.remaining,0)
     def test_large_source_report_preserves_material_sources_and_full_workbook(self):
         import io
