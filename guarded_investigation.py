@@ -3,9 +3,17 @@ from browser_preflight import preflight
 from hybrid_investigation import investigate
 from pathlib import Path
 
-def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,revision_context=None,prior_ledger=None):
+def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,revision_context=None,prior_ledger=None,mode="full"):
     guard.check(secret,approved_calls,consent)
     preview=preflight(db_path,request_ids,production_ids,uploaded_names=uploaded_names)
+    if mode not in ("full","focused"):raise ValueError("Invalid AI analysis mode")
+    if mode=="focused":
+        if not preview.get("focused_review") or not preview["usable_evidence_preflight"] or approved_calls!=1:
+            raise ValueError("Explicit one-call focused review approval required")
+        if Path(output_path).exists():raise ValueError("Investigation output already exists")
+        guard.reserve(secret,1,consent)
+        return investigate(db_path,request_ids,production_ids,output_path,authorized=True,max_runs=1,focus_mode=True,
+            progress=progress,uploaded_names=uploaded_names,revision_context=revision_context,prior_ledger=prior_ledger)
     calls=preview["maximum_planned_workflow_calls"]
     grouped=not preview["full_evidence_synthesis_fits"]
     if not preview["usable_evidence_preflight"] or not preview["within_batch_call_limit"] or not calls:

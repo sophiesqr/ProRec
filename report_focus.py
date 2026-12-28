@@ -28,7 +28,7 @@ def table_kind(header):
     return "other"
 
 def is_large(ledger,draft):
-    return len((ledger.get("manifest") or {}).get("documents",[]))>30 or (ledger.get("manifest") or {}).get("production_units",0)>200 or len(draft or "")>35000 or sum(len((ledger.get("event_timelines") or {}).get(k,[])) for k in ("underlying_events","records_investigation","dates_for_review"))>100
+    return bool((ledger.get("manifest") or {}).get("focused_selection")) or len((ledger.get("manifest") or {}).get("documents",[]))>30 or (ledger.get("manifest") or {}).get("production_units",0)>200 or len(draft or "")>35000 or sum(len((ledger.get("event_timelines") or {}).get(k,[])) for k in ("underlying_events","records_investigation","dates_for_review"))>100
 
 def focus_draft(draft,documents,*,max_inventory=20,max_reconciliation=30,max_chars=35000):
     """Preserve prioritized original text/rows; all excluded rows remain in ledger/download."""

@@ -21,6 +21,8 @@ def build_coverage(ledger):
     has_limited=bool(limited.get("report"))
     for ref in limited.get("selected_sources",[]):
         selected[ref["source_id"]].add(ref["locator"])
+    focused_omissions=defaultdict(set)
+    for x in (m.get("focused_selection") or {}).get("omitted_sources",[]):focused_omissions[x["source_id"]].add(x["locator"])
     rows=[]
     for d in m["documents"]:
         i=d["id"]
@@ -28,7 +30,7 @@ def build_coverage(ledger):
         excluded={x["locator"] for x in issues[i] if not x.get("included_text")}|unresolved[i]
         review=[{"locator":x["locator"],"reason":x["method"]+" / "+x["status"],
                  "text_in_completed_batch":x["locator"] in included} for x in issues[i]]
-        scope_omissions=sorted(included-selected[i]) if has_limited and d["role"]=="production" else []
+        scope_omissions=sorted((included-selected[i] if has_limited else set())|focused_omissions[i]) if d["role"] in ("production","correspondence") else []
         if not included:state="NOT CONSIDERED IN COMPLETED AI BATCHES"
         elif excluded or review or d["status"]!="complete":state="PARTIAL OR FLAGGED EXTRACTION"
         else:state="EXTRACTED TEXT INCLUDED IN COMPLETED AI BATCHES"
@@ -36,7 +38,7 @@ def build_coverage(ledger):
             "status":state,"included_unit_count":len(included),
             "excluded_or_unprocessed_locators":sorted(excluded),"review_flags":review,"batch_issues":batch_issues[i],
             "not_in_final_selected_original_evidence":scope_omissions,
-            "reason_if_not_considered":("No successfully analyzed text; extraction or batch unavailable" if not included else "")})
+            "reason_if_not_considered":("Not selected for focused initial AI review; extracted evidence retained." if focused_omissions[i] and not included else "No successfully analyzed text; extraction or batch unavailable" if not included else "")})
     for name in m.get("unindexed_uploads",[]):
         rows.append({"source_id":None,"file":name,"role":"not indexed","extraction_status":"not indexed",
             "status":"NOT CONSIDERED IN COMPLETED AI BATCHES","included_unit_count":0,

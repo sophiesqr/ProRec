@@ -27,7 +27,7 @@ def display_ledger(ledger):
     # report already intended for human reading, with supporting visible panels.
     fields=("manifest","global_status","status_consistency_review","production_gap_review","event_timelines",
             "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review",
-            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview")
+            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope")
     view={k:ledger[k] for k in fields if k in ledger}
     raw=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("fallback_report") or ""
     raw=calibrated_draft(raw)

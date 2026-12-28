@@ -365,6 +365,41 @@ class HybridTest(unittest.TestCase):
             ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
             self.assertEqual(ledger["citation_review"]["unresolved"],0)
             self.assertTrue(ledger["illustrative_preview"])
+    def test_over_limit_22_record_preflight_offers_one_call_focused_review(self):
+        from guarded_investigation import execute
+        from execution_guard import ExecutionGuard
+        from browser_preflight import preflight
+        from dify_backend import DifyClient
+        from ai_report_export import report_text
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"test.db"
+            ids=[f"SYN-P-{i:02}" for i in range(22)]
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.execute("INSERT INTO documents VALUES('SYN-R','request.txt','complete',1)")
+                db.execute("INSERT INTO units VALUES(1,'SYN-R','line:1','Produce the executed contract CN-123 and payment support.','ok','native')")
+                for i,sid in enumerate(ids):
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1)",(sid,sid+".txt","complete"))
+                    for page in range(1,8):
+                        text=("CN-123 authorized amount 18000. " if i==21 and page==7 else "Unrelated fictional reading. ")+("supporting record "*650)
+                        db.execute("INSERT INTO units(doc_id,locator,text,status,method) VALUES(?,?,?,?,?)",(sid,f"page:{page}",text,"ok","native"))
+            preview=preflight(path,["SYN-R"],ids)
+            self.assertGreater(preview["batch_workflow_calls"],10);self.assertFalse(preview["within_batch_call_limit"])
+            focused=preview["focused_review"];self.assertEqual(focused["approved_calls"],1)
+            self.assertLess(focused["selected_units"],focused["total_units"])
+            report="Prioritized fictional finding [Source: SYN-P-21 | Locator: page:7]"
+            guard=ExecutionGuard(1)
+            with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"reconcile",return_value={"report":report}) as model:
+                with self.assertRaises(ValueError):execute(path,["SYN-R"],ids,Path(folder)/"full.json",guard=guard,secret="x"*32,consent=True,approved_calls=1)
+                l=execute(path,["SYN-R"],ids,Path(folder)/"focused.json",guard=guard,secret="x"*32,consent=True,approved_calls=1,mode="focused")
+                model.assert_called_once()
+            self.assertIsNone(l["global_report_candidate"]);self.assertFalse(l["strict_extraction_coverage_gate"])
+            self.assertTrue(l["limited_cross_group_draft"]["focused_initial_review"])
+            self.assertEqual(l["limited_cross_group_draft"]["citation_review"]["unresolved"],0)
+            self.assertEqual(len(l["manifest"]["focused_selection"]["omitted_sources"]),focused["omitted_units"])
+            self.assertIn("FOCUSED INITIAL REVIEW",report_text(l))
+            self.assertIn("NOT GLOBAL FINDINGS",report_text(l))
+            self.assertEqual(guard.remaining,0)
     def test_large_source_report_preserves_material_sources_and_full_workbook(self):
         import io
         from openpyxl import load_workbook

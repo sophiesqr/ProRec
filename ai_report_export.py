@@ -26,9 +26,9 @@ def report_text(ledger):
         draft=limited.get("report")
         review=limited.get("citation_review")
         cov=limited.get("coverage",{})
-        lines.extend(["LIMITED CROSS-GROUP DRAFT — NOT GLOBAL FINDINGS",
+        lines.extend(["FOCUSED INITIAL REVIEW — NOT GLOBAL FINDINGS" if limited.get("focused_initial_review") else "LIMITED CROSS-GROUP DRAFT — NOT GLOBAL FINDINGS",
                       f"Selected {cov.get('selected_units','unknown')} of {cov.get('total_units','unknown')} production evidence units.",
-                      "Omitted evidence may be responsive. Do not rely on global absence or fulfillment conclusions.",""])
+                      "Omitted evidence may be responsive. Do not rely on global absence or fulfillment conclusions; unselected records may not have model-generated summaries.",""])
     if not isinstance(draft,str) or not draft.strip():
         draft=ledger.get("fallback_report")
         review=ledger.get("fallback_citation_review")
@@ -82,6 +82,7 @@ def report_text(ledger):
             if len(revision["changes"])>30:lines.append("Additional changed labels retained in evidence workbook and ledger.")
         elif revision["prior_draft_available"]:lines.append("No changed labels extracted for uniquely matching request wording; this does not establish resolution or absence.")
         else:lines.append("No prior consolidated reconciliation is available for comparison.")
+    if ledger.get("local_screening_scope"):lines.append(ledger["local_screening_scope"])
     from evidence_relationships import diagram_text
     lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:

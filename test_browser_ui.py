@@ -256,6 +256,40 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(errors,[])
             browser.close()
 
+    def test_guided_large_production_offers_explicit_focused_initial_review(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();runs=[]
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/new":route.fulfill(json={"id":"SYN-LARGE"})
+                elif path.startswith("/upload/") or path.startswith("/categories/") or path.startswith("/start/"):route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Extraction complete"})
+                elif path=="/ai/inventory":route.fulfill(json=[{"id":"SYN-R","path":"request.txt","status":"complete","suggested_role":"request"},{"id":"SYN-P","path":"production.txt","status":"review","suggested_role":"production"}])
+                elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":False,"within_batch_call_limit":False,"batch_workflow_calls":14,"maximum_planned_workflow_calls":29,"focused_review":{"selected_units":10,"total_units":150,"selected_files":2,"total_production_files":22,"approved_calls":1}})
+                elif path=="/ai/execute":runs.append(route.request.post_data_json);route.fulfill(status=202,json={"state":"running"})
+                elif path=="/ai/status":route.fulfill(json={"state":"failed"})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided")
+            page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"request"})
+            page.locator("#production-files").set_input_files({"name":"production.txt","mimeType":"text/plain","buffer":b"production"})
+            page.locator("#public-only").check();page.locator("#start").click()
+            expect(page.locator("#upload-status")).to_contain_text("Extraction complete")
+            expect(page.locator("#plan-summary")).to_contain_text("14 production batches")
+            expect(page.locator("#focus-summary")).to_contain_text("10 of 150 evidence units")
+            self.assertEqual(runs,[])
+            page.locator("#focus-option").click()
+            expect(page.locator("#plan-summary")).to_contain_text("1 workflow call")
+            expect(page.locator("#run")).to_be_disabled()
+            page.locator("#secret").fill("fixture-code");page.locator("#consent").check()
+            expect(page.locator("#run")).to_be_enabled()
+            page.once("dialog",lambda dialog:dialog.accept())
+            with page.expect_response(lambda res:res.url.endswith("/ai/execute")):page.locator("#run").click()
+            self.assertEqual(runs[0]["mode"],"focused");self.assertEqual(runs[0]["approved_calls"],1)
+            browser.close()
+
     def test_guided_workflow_demo_then_authorized_run(self):
         from guided_ui import guided_html
         with sync_playwright() as p:
@@ -306,7 +340,7 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(calls.count("/new"),1)
             self.assertEqual(len([c for c in calls if c.startswith("/upload/")]),2)
             self.assertEqual(executions,[])
-            page.locator("#access-details summary").click()
+            expect(page.locator("#access-details")).to_have_attribute("open","")
             expect(page.locator("#run")).to_be_disabled()
             page.locator("#secret").fill("synthetic-only-private-code")
             expect(page.locator("#run")).to_be_disabled()

@@ -4,9 +4,14 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None,focus_mode=False):
     p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names)
     if not p["batches"]: raise ValueError("No eligible production evidence")
+    original_batches=p["batches"]
+    if focus_mode:
+        from focused_selection import focused_plan
+        p=focused_plan(p)
+        if p is None:raise ValueError("No eligible selected evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
     from pathlib import Path
     if Path(output_path).exists(): raise FileExistsError(output_path)
@@ -44,7 +49,14 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     source_names={d["id"]:d["path"] for d in ledger["manifest"]["documents"]}
     from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
-    if len(p["batches"])==1 and ledger["all_planned_batches_reported"]:
+    if focus_mode and ledger["all_planned_batches_reported"]:
+        from source_verification import verify_report_references
+        selection=p["focus_selection"]
+        ledger["limited_cross_group_draft"]={"status":"FOCUSED INITIAL REVIEW - NOT GLOBAL FINDINGS","focused_initial_review":True,"coverage":selection,
+              "report":results[0]["report"],"selected_sources":selection["selected_sources"],
+              "citation_review":verify_report_references(results[0]["report"],p["requests"]+p["batches"][0],source_names)}
+        ledger["global_status"]="FOCUSED INITIAL REVIEW — SELECTED EVIDENCE ONLY; NOT GLOBAL FINDINGS"
+    elif len(p["batches"])==1 and ledger["all_planned_batches_reported"]:
         ledger["global_report_candidate"]=results[0]["report"]
         ledger["global_status"]="SINGLE BATCH DRAFT - SOURCE AND FACTUAL REVIEW REQUIRED"
     elif grouped and ledger["all_planned_batches_reported"]:
@@ -95,22 +107,23 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     if ledger["global_report_candidate"]:
         from source_verification import verify_report_references
         ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b],source_names)
-    ledger["cross_batch_identifier_index"]=build_index(p["requests"],p["batches"])
+    ledger["cross_batch_identifier_index"]=build_index(p["requests"],original_batches)
     from report_consistency import review_statuses
     primary_draft=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report")
     ledger["status_consistency_review"]=review_statuses(primary_draft)
     from production_gaps import production_gaps
     ledger["production_gap_review"]=production_gaps(primary_draft,limited=not bool(ledger["global_report_candidate"]) or not ledger["strict_extraction_coverage_gate"])
     from evidence_relationships import relationships
-    ledger["evidence_relationships"]=relationships(p["requests"],[e for b in p["batches"] for e in b])
+    ledger["evidence_relationships"]=relationships(p["requests"],[e for b in original_batches for e in b])
     from discovery_inventory import discover
-    ledger["discovery_inventory"]=discover([e for b in p["batches"] for e in b])
+    ledger["discovery_inventory"]=discover([e for b in original_batches for e in b])
     from event_timelines import timelines
-    ledger["event_timelines"]=timelines(p["requests"],[e for b in p["batches"] for e in b],ledger["manifest"])
+    ledger["event_timelines"]=timelines(p["requests"],[e for b in original_batches for e in b],ledger["manifest"])
     from temporal_obligations import screen_temporal_obligations
-    ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in p["batches"] for e in b])
+    ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in original_batches for e in b])
     from louisiana_compliance import screen
-    ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in p["batches"] for e in b])
+    ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in original_batches for e in b])
+    if focus_mode:ledger["local_screening_scope"]="Deterministic date, identifier, discovery and issue-spotting summaries screen all locally extracted usable units, including units omitted from the focused AI pass. They are review candidates, not model-verified findings."
     from report_focus import focus_draft,is_large
     if is_large(ledger,primary_draft or ledger.get("fallback_report")):
         projection=focus_draft(primary_draft or ledger.get("fallback_report"),ledger["manifest"]["documents"])

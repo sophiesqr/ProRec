@@ -25,7 +25,7 @@ PORT = int(os.environ.get("PORT", "10000"))
 HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
 ORIGIN = "https://" + HOST
 
-SESSION_TTL = 900
+SESSION_TTL = max(900,min(7200,int(os.environ.get("PROREC_SESSION_TTL_SECONDS","3600"))))
 MAX_UPLOAD = 350 * 1024 * 1024
 MAX_TOTAL = 350 * 1024 * 1024
 MAX_ACTIVE_WORKSPACES = 4
@@ -563,7 +563,7 @@ class Gateway(BaseHTTPRequestHandler):
                                         prior_ledger=json.loads(prior_path.read_text(encoding="utf-8"))
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),revision_context=revision_context,prior_ledger=prior_ledger,
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
