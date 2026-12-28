@@ -41,10 +41,24 @@ def report_text(ledger):
         from report_consistency import qualify_statuses
         display=qualify_statuses(display,[f for f in consistency])
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
+    from report_focus import focus_draft,is_large
+    focused=is_large(ledger,draft)
+    if focused:
+        focus=focus_draft(display,ledger.get("manifest",{}).get("documents",[]));display=focus["draft"]
+        lines.extend(["FOCUSED REPORT — detailed evidence workbook and JSON ledger retain the original drafts, all available source summaries and full review detail.",focus["scope"]])
     from production_gaps import production_gaps,checklist_text
     checklist=[]
     if ledger.get("global_report_candidate") or limited.get("report"):
         gap_review=ledger.get("production_gap_review") or production_gaps(draft,limited=not bool(ledger.get("global_report_candidate")) or ledger.get("strict_extraction_coverage_gate") is False)
+        if focused:
+            # Keep category counts and prioritize actionable gap rows. Full checklist is in workbook.
+            shown=[];remaining=18
+            for group in gap_review.get("groups",[]):
+                n=len(group["items"]);take=min(n,remaining);remaining-=take
+                if take:shown.append(dict(group,title=group["title"]+f" ({n} total)",items=group["items"][:take]))
+            gap_count=sum(len(g["items"]) for g in gap_review.get("groups",[]))
+            if gap_count>18:
+                gap_review=dict(gap_review,groups=shown,scope=gap_review["scope"]+f" Showing 18 of {gap_count} items. Category counts: "+"; ".join(f"{g['title']}: {len(g['items'])}" for g in gap_review["groups"])+". Full checklist in the evidence workbook.")
         checklist=checklist_text(gap_review)
     # Keep the actual case narrative in front, with the actionable checklist immediately after.
     summary=re.search(r"(?im)^#{1,2}\s+(?:\d+[.)]\s*)?(?:executive summary|overview|summary)\b[^\n]*$",display)
@@ -55,7 +69,7 @@ def report_text(ledger):
     else:
         lines.extend([*checklist,display,""])
     from evidence_relationships import diagram_text
-    lines.extend(diagram_text(ledger.get("evidence_relationships") or {}))
+    lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:
         lines.append("## Request-status consistency review")
         for finding in consistency:lines.append(f"Request {finding['request_item']}: {finding['reason']}")
@@ -70,10 +84,10 @@ def report_text(ledger):
             if not rows:continue
             lines.append("### "+title)
             lines.append("| "+" | ".join(columns)+" |");lines.append("|---|---|---|---|")
-            for row in rows[:200]:
+            for row in rows[:(20 if focused else 200)]:
                 values=[row.get("name_candidate",row.get("kind")),row["quote"],row["source_id"]+", "+row["locator"],row["qualification"]]
                 lines.append("| "+" | ".join(str(x).replace("|",r"\|").replace("\n"," ") for x in values)+" |")
-            if len(rows)>200:lines.append(f"Additional {len(rows)-200} entries retained in the evidence ledger.")
+            if len(rows)>(20 if focused else 200):lines.append(f"Additional {len(rows)-(20 if focused else 200)} entries retained in the evidence workbook and ledger.")
     chronologies=ledger.get("event_timelines") or {}
     if any(chronologies.get(k) for k in ("underlying_events","records_investigation","dates_for_review")):
         lines.extend(["## Evidence-linked timelines",chronologies["scope"]])
@@ -83,47 +97,51 @@ def report_text(ledger):
             lines.extend(["### "+title,f"{len(rows)} date mentions."])
             if not rows:continue
             lines.extend(["| Date | Event / significance | Source context | Source citation |", "|---|---|---|---|"])
-            for row in rows[:250]:
+            for row in rows[:(20 if focused else 250)]:
                 lines.append("| "+" | ".join(safe_cell(x) for x in [row["date"] or row["date_text"],row["event"],row["context"],row["source_id"]+", "+row["locator"]])+" |")
-            if len(rows)>250:lines.append(f"Additional {len(rows)-250} dated entries retained in the complete JSON ledger; not omitted from the evidence inventory.")
+            if len(rows)>(20 if focused else 250):lines.append(f"Additional {len(rows)-(20 if focused else 250)} dated entries retained in the complete evidence workbook and JSON ledger.")
     temporal=ledger.get("temporal_obligations_screen") or {}
     if temporal.get("findings"):
         lines.extend(["## Contract term and renewal follow-up",temporal["scope"],f"Assessment date: {temporal['as_of']}"])
-        for finding in temporal["findings"]:
+        for finding in temporal["findings"][:(10 if focused else len(temporal["findings"]))]:
             lines.append(f"### {finding['contract_identifier']} — {finding['kind']} {finding['date']}")
             lines.append(finding["status"])
             clause=finding["clause"];lines.append(f"Source clause: “{clause['quote']}” ({clause['source_id']}, {clause['locator']})")
-            for item in finding["automatic_renewal_language"]:
+            for item in finding["automatic_renewal_language"][:(3 if focused else None)]:
                 lines.append(f"Automatic-renewal wording: “{item['quote']}” ({item['source_id']}, {item['locator']})")
-            for candidate in finding["renewal_candidates"]:
+            for candidate in finding["renewal_candidates"][:(3 if focused else None)]:
                 h=candidate["heading"];ref=candidate["contract_reference"]
                 lines.append(f"Related candidate: “{h['quote']}” ({h['source_id']}, {h['locator']}); contract reference {ref['locator']}")
+            if focused and (len(finding["automatic_renewal_language"])>3 or len(finding["renewal_candidates"])>3):lines.append("Additional related clauses and candidate records retained in JSON ledger.")
             lines.extend([finding["qualification"],finding["followup"],""])
+    if focused and len(temporal.get("findings",[]))>10:lines.append(f"{len(temporal['findings'])-10} additional temporal leads retained in the JSON ledger.")
     lines.append("EVIDENCE COVERAGE")
     coverage=ledger.get("report_coverage")
     if coverage:
         lines.extend([coverage["scope_note"],
                       f"Files not considered: {coverage['not_considered_files']}; partial or flagged files: {coverage['partial_or_flagged_files']}",
                       "EXCLUDED FILES, PAGES AND REVIEW FLAGS"])
-        for row in coverage["documents"]:
-            if row["status"]=="EXTRACTED TEXT INCLUDED IN COMPLETED AI BATCHES" and not row["not_in_final_selected_original_evidence"]:
-                continue
+        exceptions=[row for row in coverage["documents"] if row["status"]!="EXTRACTED TEXT INCLUDED IN COMPLETED AI BATCHES" or row["not_in_final_selected_original_evidence"]]
+        if focused and len(exceptions)>15:lines.append(f"Showing 15 of {len(exceptions)} files requiring coverage review; all exact exceptions are in the workbook and ledger.")
+        for row in exceptions[:(15 if focused else len(exceptions))]:
             lines.append(row["file"]+" | "+row["status"])
             if row["reason_if_not_considered"]:lines.append(row["reason_if_not_considered"])
-            if row["excluded_or_unprocessed_locators"]:lines.append("Excluded or unprocessed: "+", ".join(row["excluded_or_unprocessed_locators"]))
-            for issue in row.get("batch_issues",[]):
+            if row["excluded_or_unprocessed_locators"]:lines.append("Excluded or unprocessed: "+", ".join(row["excluded_or_unprocessed_locators"][:(10 if focused else None)]))
+            for issue in row.get("batch_issues",[])[:(5 if focused else None)]:
                 lines.append(f"{issue['locator']} | {issue['reason']}")
-            for flag in row["review_flags"]:
+            for flag in row["review_flags"][:(5 if focused else None)]:
                 lines.append(f"{flag['locator']} | {flag['reason']} | extracted text included in completed batch: {flag['text_in_completed_batch']}")
             if row["not_in_final_selected_original_evidence"]:
-                lines.append("Not in final selected original evidence: "+", ".join(row["not_in_final_selected_original_evidence"]))
+                lines.append("Not in final selected original evidence: "+", ".join(row["not_in_final_selected_original_evidence"][:(10 if focused else None)]))
+    if focused:lines.append("All exact per-page coverage exceptions, unprocessed locators and selection omissions are retained in the evidence workbook and ledger.")
     m=ledger.get("manifest",{})
     lines.append(f"Planned production units: {m.get('planned_units','unknown')} / {m.get('production_units','unknown')}")
     lines.append(f"All planned batches reported: {ledger.get('all_planned_batches_reported','unknown')}")
     lines.append(f"Strict extraction coverage gate: {ledger.get('strict_extraction_coverage_gate','unknown')}")
     lines.append("Source inventory (identifier | file | role | extraction status)")
-    for d in m.get("documents",[]):
+    for d in m.get("documents",[])[:(25 if focused else None)]:
         lines.append(" | ".join(str(d.get(k,"")) for k in ("id","path","role","status")))
+    if focused and len(m.get("documents",[]))>25:lines.append(f"Showing 25 of {len(m['documents'])} indexed files; all files are in the evidence workbook and JSON ledger.")
     group_drafts=limited.get("group_draft_coverage") or []
     if any(g["mode"]=="EXCERPTS ONLY" for g in group_drafts):
         lines.extend(["","GROUP DRAFT CONTEXT COVERAGE",
@@ -134,19 +152,23 @@ def report_text(ledger):
     if identifier_coverage:
         lines.extend(["","REQUESTED IDENTIFIER COVERAGE",
                       "Exact matches are candidates, not proof of responsiveness or absence."])
-        for row in identifier_coverage:
+        if focused and len(identifier_coverage)>25:lines.append(f"{len(identifier_coverage)-25} additional identifiers retained in the ledger.")
+        for row in identifier_coverage[:(25 if focused else None)]:
             lines.append(f"{row['identifier']} | {row['status']} | {row['selected_units']} of {row['candidate_units']} exact candidate units selected")
     links=[p for p in limited.get("selection_provenance",[]) if p.get("linked_from")]
     if links:
         lines.extend(["","CANDIDATE RELATIONSHIPS IN TARGETED SYNTHESIS",
                       "Shared identifiers are retrieval leads, not verified factual relationships."])
-        for link in links:
+        if focused and len(links)>25:lines.append(f"{len(links)-25} additional retrieval links retained in the ledger.")
+        for link in links[:(25 if focused else None)]:
             source,parent=link["source"],link["linked_from"]
             lines.append(f"{parent['source_id']} | {parent['locator']} -> {source['source_id']} | {source['locator']} | shared identifier: {link['shared_identifier']} | hop {link['hops']}")
     lines.extend(["","CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION"])
     if review:
         lines.append(f"{review.get('status','unknown')}; citations: {review.get('count','unknown')}; unresolved: {review.get('unresolved','unknown')}")
-        for ref in review.get("references",[]):
+        refs=review.get("references",[])
+        if focused:refs=[ref for ref in refs if ref.get("status")!="LOCATOR FOUND"];lines.append("All citation checks, including any additional unresolved references, are retained in the JSON ledger.")
+        for ref in refs[:(25 if focused else None)]:
             lines.append(("Batch "+str(ref["batch"])+" | " if "batch" in ref else "")+" | ".join(str(ref.get(k,"")) for k in ("source_id","locator","status")))
     lines.append("Citation syntax and locator existence do not establish accuracy, quotation fidelity or legal entailment.")
     statutory=ledger.get("louisiana_statutory_screen")
@@ -155,7 +177,8 @@ def report_text(ledger):
                       statutory.get("scope",""),statutory.get("limitations","")])
         for check in statutory.get("checks",[]):
             lines.extend(["",check["authority"]+" — "+check["title"],check["url"],check["review_question"],check["status"]])
-            lines.extend(x["source_id"]+" | "+x["locator"] for x in check["candidate_locations"])
+            lines.extend(x["source_id"]+" | "+x["locator"] for x in check["candidate_locations"][:(5 if focused else None)])
+            if focused and len(check["candidate_locations"])>5:lines.append("Additional candidate locations in JSON ledger.")
     text="\n".join(lines)
     if len(text)>MAX_CHARS:
         raise ValueError("Draft export exceeds size limit; use JSON evidence ledger")
@@ -194,6 +217,9 @@ def export_pdf(text,source_names=None,visuals=None):
     return render_pdf(compact_review_appendices(text),source_names,visuals)
 
 def export(ledger,kind):
+    if kind=="xlsx":
+        from evidence_workbook import evidence_workbook
+        return evidence_workbook(ledger)
     text=report_text(ledger)
     if kind in ("docx","pdf"):
         names={d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])}

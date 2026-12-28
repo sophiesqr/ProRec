@@ -19,7 +19,7 @@ flowchart LR
     E --> G["3. Read report<br/>executive assessment + gap checklist"]
     F --> G
     G --> H["Export Word / PDF<br/>tables · visual timelines · relationship map"]
-    G --> I["Evidence ledger<br/>citations · coverage · retained drafts"]
+    G --> I["Evidence workbook + ledger<br/>full summaries · citations · retained drafts"]
     G -. "Targeted supplemental request" .-> A
     classDef upload fill:#e2eef2,stroke:#205d62,color:#20334c
     classDef analyze fill:#fff0cf,stroke:#a56b19,color:#20334c
@@ -33,7 +33,7 @@ flowchart LR
 
 1. Add requests, productions and correspondence once.
 2. Review extracted files, extraction gaps and estimated workflow calls. Live external AI requires authorized access and explicit consent.
-3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report.
+3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report and a searchable Excel evidence workbook.
 
 Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to explore eight fictional records, six request items, an invoice discrepancy, possible contract-term and signature gaps, a referenced payment voucher, and follow-up correspondence. The demo is curated, not a live model response.
 
@@ -44,7 +44,7 @@ Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to ex
 - **Evidence discovery:** people and roles, dates, missing fields and attachments, references, contract term leads and other potentially relevant discrepancies. AI guidance calls for open-ended investigation beyond predefined rules.
 - **Two chronologies:** underlying events and public records request/production history, with source locators and uncertain dates retained.
 - **Visual analysis:** color-coded gap chart, dated visual timelines and shared-identifier relationship map. Links are candidate connections, not findings of causation.
-- **Evidence coverage and citations:** report missing or excluded files/pages and selected-evidence omissions; test explicit source-locator existence. The JSON ledger retains the full model drafts and supporting diagnostics.
+- **Evidence coverage and citations:** report missing or excluded files/pages and selected-evidence omissions; test explicit source-locator existence. A filterable evidence workbook separates detailed source summaries, request reconciliation, dates, people, relationships and original model drafts from the focused narrative; the JSON ledger retains complete supporting diagnostics.
 - **Optional statutory issue spotting:** Louisiana public records law screening and conditional timing calculations, requiring independent legal review. No automated legal determination.
 
 For report design principles, see [REPORT_DESIGN.md](REPORT_DESIGN.md).
@@ -57,7 +57,7 @@ For report design principles, see [REPORT_DESIGN.md](REPORT_DESIGN.md).
 | Extraction | PyMuPDF, Tesseract, pytesseract, Pillow, python-docx, openpyxl |
 | Evidence storage | SQLite and structured JSON ledger |
 | Analysis | Bounded Dify workflows; rule-based screening; cross-batch reconciliation |
-| Report exports | Editable Word, PDF, Markdown |
+| Report exports | Focused Word and PDF, Markdown, filterable Excel evidence workbook |
 | Deployment | Docker, Render |
 | Verification | Offline synthetic fixtures, integration tests, browser tests and Docker smoke checks |
 
@@ -65,7 +65,7 @@ View [release test checklist](RELEASE_TEST.md), [hybrid validation history](HYBR
 
 ## Limitations and responsible use
 
-Use only public, non-sensitive records in the hosted alpha. Do not upload confidential, privileged, sealed or sensitive personal information. OCR, handwriting, visual redactions, signature fields and unfamiliar layouts may require original-page review. Classification, relevance and model analysis are experimental. Larger productions may exceed a single synthesis context; the service discloses coverage and selection limitations. The 500-document native-text ingestion benchmark succeeded, but realistic large-production model accuracy and hosted performance remain unverified.
+Use only public, non-sensitive records in the hosted alpha. Do not upload confidential, privileged, sealed or sensitive personal information. OCR, handwriting, visual redactions, signature fields and unfamiliar layouts may require original-page review. Classification, relevance and model analysis are experimental. For large productions, the main report is a marked focused presentation ranked by references in the model narrative and reconciliation; unshown details stay in the evidence workbook and ledger. Larger productions may exceed a single synthesis context; the service discloses coverage and selection limitations. The 500-document native-text ingestion benchmark succeeded, but realistic large-production model accuracy and hosted performance remain unverified.
 
 No match is not proof of nonproduction; a reference is not a produced primary record. An invoice is not evidence of settlement. ProRec does not certify fulfillment, statutory compliance or wrongdoing. Independent source and legal verification is required.
 

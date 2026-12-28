@@ -43,6 +43,9 @@ class CloudIntegration(unittest.TestCase):
                 status,h,body=call("/demo/export/pdf",extra={"Sec-Fetch-Site":"cross-site"})
                 self.assertEqual(status,200);self.assertTrue(body.startswith(b"%PDF"))
                 self.assertEqual(len(cloud.sessions),before)
+                status,h,body=call("/demo/export/xlsx")
+                self.assertEqual(status,200);self.assertTrue(body.startswith(b"PK"))
+                self.assertEqual(len(cloud.sessions),before)
                 status,headers,body=call("/")
                 self.assertEqual(status,200)
                 cookie=headers["Set-Cookie"].split(";")[0]
@@ -137,10 +140,16 @@ class CloudIntegration(unittest.TestCase):
                     self.assertEqual(rows["corrupt.pdf"]["included_unit_count"],0)
                     self.assertIn("absent from extraction index",rows["missing.txt"]["reason_if_not_considered"])
                     self.assertIn("EXTRACTION INCOMPLETE",ledger["global_status"])
-                for kind,signature in [("pdf",b"%PDF"),("docx",b"PK"),("md",b"PROREC")]:
+                for kind,signature in [("pdf",b"%PDF"),("docx",b"PK"),("md",b"PROREC"),("xlsx",b"PK")]:
                     exported=post("/ai/export",{"job_id":jid,"format":kind})
                     self.assertTrue(exported.startswith(signature))
                     if partial:
+                        if kind=="xlsx":
+                            from openpyxl import load_workbook
+                            workbook=load_workbook(io.BytesIO(exported),read_only=True)
+                            self.assertIn("Coverage exceptions",workbook.sheetnames)
+                            self.assertTrue(any("mixed.pdf" in str(row) for row in workbook["Coverage exceptions"].values))
+                            continue
                         if kind=="pdf":
                             import fitz
                             with fitz.open(stream=exported,filetype="pdf") as pdf:

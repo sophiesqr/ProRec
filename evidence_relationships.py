@@ -18,7 +18,7 @@ def relationships(requests,production):
     return {"groups":groups,
             "scope":"Shared identifier mentions are source-backed retrieval leads, not proof of identity, responsiveness, chronology, causation or wrongdoing. Compare the actual records and their contexts before drawing conclusions."}
 
-def diagram_text(review):
+def diagram_text(review,*,limit=25):
     groups=review.get("groups",[])
     if not groups:return []
     def clean(v):return str(v).replace("|",r"\|").replace("\n"," ")
@@ -26,10 +26,10 @@ def diagram_text(review):
     lines=["## Evidence relationship map",review["scope"],
            "| Linked record | Shared identifier (candidate connection) | Other records mentioning the identifier |",
            "|---|---|---|"]
-    for group in groups[:25]:
+    for group in groups[:limit]:
         left=label(group["records"][0]);right="; ".join(label(n) for n in group["records"][1:6])
         if len(group["records"])>6:right+=f"; {len(group['records'])-6} additional records in ledger"
         token="← "+group["identifier"].upper()+" →"
         lines.append("| "+" | ".join(clean(x) for x in (left,token,right))+" |")
-    if len(groups)>25:lines.append(f"{len(groups)-25} additional shared-identifier groups retained in the JSON evidence ledger.")
+    if len(groups)>limit:lines.append(f"{len(groups)-limit} additional shared-identifier groups retained in the JSON evidence ledger.")
     return lines+[""]

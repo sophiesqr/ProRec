@@ -365,6 +365,30 @@ class HybridTest(unittest.TestCase):
             ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
             self.assertEqual(ledger["citation_review"]["unresolved"],0)
             self.assertTrue(ledger["illustrative_preview"])
+    def test_large_source_report_preserves_material_sources_and_full_workbook(self):
+        import io
+        from openpyxl import load_workbook
+        from report_focus import focus_draft
+        from ai_report_export import report_text,export
+        docs=[{"id":f"SYN-D-{i:04}","path":f"record_{i:04}.txt","status":"complete","role":"production"} for i in range(500)]
+        inventory=["## 2. Supplied record inventory","| Source ID | Classification | Contents and relevance |","|---|---|---|"]+[f"| {d['id']} | Fictional record | Source summary {i:04}: distinctive supporting detail |" for i,d in enumerate(docs)]
+        draft="## 1. Executive Summary\nMaterial discrepancy across [Source: SYN-D-0499 | Locator: line:7] and [Source: SYN-D-0300 | Locator: line:3].\n"+"\n".join(inventory)+"\n## 3. Recommended Follow-Up\nObtain the missing authorization."
+        ledger={"global_report_candidate":draft,"manifest":{"documents":docs},"strict_extraction_coverage_gate":True}
+        focused=focus_draft(draft,docs)
+        self.assertEqual(focused["omitted_inventory"],480)
+        self.assertIn("Source summary 0499",focused["draft"])
+        self.assertIn("Source summary 0300",focused["draft"])
+        self.assertIn("Showing 20 of 500",focused["draft"])
+        self.assertIn("Obtain the missing authorization",focused["draft"])
+        text=report_text(ledger)
+        self.assertIn("FOCUSED REPORT",text);self.assertLess(len(text),12000)
+        self.assertIn("Showing 25 of 500",text)
+        book=load_workbook(io.BytesIO(export(ledger,"xlsx")),read_only=True,data_only=False)
+        self.assertEqual(sum(1 for _ in book["Source register"].values),501)
+        self.assertEqual(sum(1 for _ in book["Substantive summaries"].values),501)
+        self.assertIn("Source summary 0499",list(book["Substantive summaries"].values)[-1][-1])
+        self.assertEqual(ledger["global_report_candidate"],draft)
+        self.assertTrue(all(c.data_type=="s" for c in next(book["Original draft text"].iter_rows(min_row=2,max_row=2))))
     def test_relationships_are_cross_document_candidates_not_causal_findings(self):
         from dify_backend import Evidence
         from evidence_relationships import relationships

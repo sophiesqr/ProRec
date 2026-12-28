@@ -1,0 +1,103 @@
+"""Filterable detailed supporting inventory, independent of the short report.
+All content is untrusted data; cells are literal strings, never formulas.
+The JSON ledger remains authoritative for full nested structures and original drafts.
+"""
+import io,json
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Font,PatternFill,Alignment
+from openpyxl.utils import get_column_letter
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from report_focus import model_tables,table_kind
+
+def evidence_workbook(ledger):
+    book=Workbook(write_only=True);names={d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])}
+    def val(v):
+        if v is None:return ""
+        if isinstance(v,(dict,list,tuple)):v=json.dumps(v,ensure_ascii=False)
+        return ILLEGAL_CHARACTERS_RE.sub("",str(v))
+    def add_sheet(title,headers,rows,widths=None):
+        sheet=book.create_sheet(title);sheet.freeze_panes="A2"
+        for j,h in enumerate(headers,1):sheet.column_dimensions[get_column_letter(j)].width=(widths or [])[j-1] if widths and j<=len(widths) else 30
+        def row(values,head=False):
+            cells=[]
+            for v in values:
+                value=val(v)
+                if len(value)>32700:value=value[:32620]+" [Cell excerpt: complete value retained in JSON ledger]"
+                c=WriteOnlyCell(sheet,value=value);c.data_type="s"
+                c.alignment=Alignment(vertical="top",wrap_text=True)
+                if head:c.font=Font(color="FFFFFF",bold=True);c.fill=PatternFill("solid",fgColor="20334C")
+                cells.append(c)
+            sheet.append(cells)
+        row(headers,True);count=1
+        for record in rows:
+            if count>=1048576:raise ValueError("Evidence workbook exceeds spreadsheet row limit; download JSON ledger")
+            row(record);count+=1
+        if count>1:sheet.auto_filter.ref=f"A1:{get_column_letter(len(headers))}{count}"
+    add_sheet("Read me",["Section","Purpose"],[
+        ["Scope","Source inventory, model-generated summaries, request reconciliation, leads and verification checks. Neither locator checks nor model statuses establish factual or legal correctness."],
+        ["Original documents","Open the named original source files and cited pages/lines. No original document is recreated by this workbook."],
+        ["Focused report","The principal narrative may select material records and omit displayed detail. All available model drafts and original source IDs remain here or in the complete JSON evidence ledger."],
+        ["Fictional example" if ledger.get("illustrative_preview") else "Review status","Illustrative curated fictional data; no live model response." if ledger.get("illustrative_preview") else str(ledger.get("global_status","Not assessed"))],
+        ["Citations","Locator existence only; verify all claims independently."],
+        ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
+    ],[26,105])
+    coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
+    add_sheet("Source register",["Source ID","Filename","Role","Extraction","Batch coverage","Excluded locators","Review flags","Final-selection omissions"],
+        [[d.get("id"),d.get("path"),d.get("role"),d.get("status"),coverage.get(d.get("id"),{}).get("status"),coverage.get(d.get("id"),{}).get("excluded_or_unprocessed_locators"),coverage.get(d.get("id"),{}).get("review_flags"),coverage.get(d.get("id"),{}).get("not_in_final_selected_original_evidence")] for d in ledger.get("manifest",{}).get("documents",[])],[30,40,20,20,40,45,65,45])
+    drafts=[]
+    if ledger.get("global_report_candidate"):drafts.append(("Consolidated draft",ledger["global_report_candidate"]))
+    if (ledger.get("limited_cross_group_draft") or {}).get("report"):drafts.append(("Limited cross-group draft",ledger["limited_cross_group_draft"]["report"]))
+    for n,b in enumerate(ledger.get("batches",[]),1):
+        if b.get("report"):drafts.append((f"Batch {n} (local only)",b["report"]))
+    for g in (ledger.get("group_execution") or {}).get("groups",[]):
+        if (g.get("result") or {}).get("report"):drafts.append((f"Group {g.get('group')} (local only)",g["result"]["report"]))
+    if not drafts and ledger.get("fallback_report"):drafts.append(("Batch-local draft",ledger["fallback_report"]))
+    # Preserve original headers/rows rather than flattening different AI table layouts into the wrong columns.
+    def rows_kind(kind):
+        for label,draft in drafts:
+            for _,_,header,rows in model_tables(draft):
+                if table_kind(header)==kind:
+                    for _,cells in rows:
+                        sid=cells[0].strip("*` ")
+                        yield [label,names.get(sid,sid),sid," | ".join(f"{h}: {v}" for h,v in zip(header,cells))]
+    add_sheet("Substantive summaries",["Draft scope","Record","Identifier","Original model inventory row"],rows_kind("source_inventory"),[25,40,30,110])
+    add_sheet("Request reconciliation",["Draft scope","Request","Request ID","Original model reconciliation row"],rows_kind("reconciliation"),[25,22,20,145])
+    gaps=ledger.get("production_gap_review") or {}
+    add_sheet("Production gaps",["Category","Request item","Requested records","Model status","Documented gap","Review / follow-up","Citations","Qualification"],
+        ([group["title"],item["item"],item["requested"],item["model_status"],item["gap"],item["question"],item["citations"],item["qualification"]] for group in gaps.get("groups",[]) for item in group["items"]),[39,15,50,24,65,65,55,45])
+    timeline=ledger.get("event_timelines") or {}
+    for title,key in [("Underlying events","underlying_events"),("Records request timeline","records_investigation"),("Other dates","dates_for_review")]:
+        add_sheet(title,["Date","Original date text","Event candidate","Source file","Source ID","Locator","Source context","Status"],
+            ([r.get("date"),r.get("date_text"),r.get("event"),names.get(r.get("source_id")),r.get("source_id"),r.get("locator"),r.get("context"),r.get("status")] for r in timeline.get(key,[])),[18,21,42,36,30,18,85,48])
+    discovery=ledger.get("discovery_inventory") or {}
+    for title,key,field in [("People and roles","people_candidates","name_candidate"),("Discovery leads","signals","kind")]:
+        add_sheet(title,["Candidate","Source file","Source ID","Locator","Source excerpt","Qualification"],
+            ([r.get(field),names.get(r.get("source_id")),r.get("source_id"),r.get("locator"),r.get("quote"),r.get("qualification")] for r in discovery.get(key,[])),[32,36,30,20,85,65])
+    add_sheet("Relationship candidates",["Identifier","Source file","Source ID","Locator","Scope"],
+        ([g["identifier"],names.get(node["source_id"]),node["source_id"],loc,"Shared identifier mention; not proof of causal connection"] for g in (ledger.get("evidence_relationships") or {}).get("groups",[]) for node in g["records"] for loc in node["locators"]),[23,40,30,20,65])
+    add_sheet("Coverage exceptions",["File","Source ID","Status","Reason","Excluded or unprocessed locators","Review flags","Batch issues","Not selected in final evidence"],
+        ([d.get("file"),d.get("source_id"),d.get("status"),d.get("reason_if_not_considered"),d.get("excluded_or_unprocessed_locators"),d.get("review_flags"),d.get("batch_issues"),d.get("not_in_final_selected_original_evidence")] for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("excluded_or_unprocessed_locators") or d.get("review_flags") or d.get("reason_if_not_considered") or d.get("not_in_final_selected_original_evidence")),[40,30,42,60,45,65,55,55])
+    def coverage_locator_rows():
+        for d in (ledger.get("report_coverage") or {}).get("documents",[]):
+            for loc in d.get("excluded_or_unprocessed_locators",[]):yield [d.get("file"),d.get("source_id"),loc,"Excluded or unprocessed",""]
+            for flag in d.get("review_flags",[]):yield [d.get("file"),d.get("source_id"),flag.get("locator"),"Extraction review flag",flag.get("reason")]
+            for issue in d.get("batch_issues",[]):yield [d.get("file"),d.get("source_id"),issue.get("locator"),"Batch issue",issue.get("reason")]
+            for loc in d.get("not_in_final_selected_original_evidence",[]):yield [d.get("file"),d.get("source_id"),loc,"Not in final selected evidence",""]
+    add_sheet("Coverage locators",["Source file","Source ID","Exact locator","Issue","Details"],coverage_locator_rows(),[40,30,22,40,65])
+    def citation_rows():
+        checks=[("Consolidated",ledger.get("citation_review")),("Limited synthesis",(ledger.get("limited_cross_group_draft") or {}).get("citation_review")),("Batch-local fallback",ledger.get("fallback_citation_review"))]
+        checks += [(f"Batch {i}",b.get("citation_review")) for i,b in enumerate(ledger.get("batches",[]),1)]
+        for label,review in checks:
+            if review:
+                for ref in review.get("references",[]):yield [label,names.get(ref.get("source_id"),ref.get("source_id")),ref.get("source_id"),ref.get("locator"),ref.get("status"),ref.get("missing_locators")]
+    add_sheet("Citation checks",["Draft scope","Source file","Source ID","Locator","Locator check only","Missing locators"],citation_rows(),[27,40,30,22,30,45])
+    add_sheet("Contract term leads",["Contract identifier","Kind","Date","Status","Source clause","Qualification","Follow-up","Related candidates"],
+        ([f.get("contract_identifier"),f.get("kind"),f.get("date"),f.get("status"),f.get("clause"),f.get("qualification"),f.get("followup"),f.get("renewal_candidates")] for f in (ledger.get("temporal_obligations_screen") or {}).get("findings",[])),[25,25,15,40,70,55,65,70])
+    def raw_rows():
+        for label,draft in drafts:
+            for line_n,line in enumerate(draft.splitlines(),1):
+                for offset in range(0,max(1,len(line)),30000):
+                    yield [label,line_n,offset//30000+1,line[offset:offset+30000]]
+    add_sheet("Original draft text",["Scope","Line","Part","Original text (unverified)"],raw_rows(),[30,12,12,115])
+    out=io.BytesIO();book.save(out);return out.getvalue()

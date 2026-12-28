@@ -269,6 +269,7 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#details .relationship")).to_contain_text("production.txt")
             expect(page.locator("#report table")).to_have_count(1)
             expect(page.locator("#word")).to_be_enabled()
+            expect(page.locator("#xlsx")).to_be_enabled()
             self.assertEqual(len(executions),1)
             self.assertEqual(executions[0]["approved_calls"],1)
             self.assertEqual(executions[0]["request_ids"],["SYN-R"])

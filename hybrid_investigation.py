@@ -111,5 +111,10 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in p["batches"] for e in b])
     from louisiana_compliance import screen
     ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in p["batches"] for e in b])
+    from report_focus import focus_draft,is_large
+    if is_large(ledger,primary_draft or ledger.get("fallback_report")):
+        projection=focus_draft(primary_draft or ledger.get("fallback_report"),ledger["manifest"]["documents"])
+        ledger["focused_display_draft"]=projection["draft"]
+        ledger["focused_report_review"]={k:v for k,v in projection.items() if k!="draft"}
     save_ledger(output_path,ledger)
     return ledger
