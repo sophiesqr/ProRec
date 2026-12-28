@@ -34,6 +34,16 @@ class HybridTest(unittest.TestCase):
                 self.assertEqual(preview["batch_workflow_calls"],1)
                 external.assert_not_called()
                 with self.assertRaises(ValueError): preflight(path,["SYN-R"],["SYN-R"])
+            from guarded_investigation import execute
+            from execution_guard import ExecutionGuard
+            guard=ExecutionGuard(2)
+            with patch.dict("os.environ",{"PROREC_OPERATOR_SECRET":"x"*32}), patch("guarded_investigation.investigate") as runner:
+                args=(path,["SYN-R"],["SYN-C","SYN-I"],Path(tmp)/"ledger.json")
+                with self.assertRaises(ValueError): execute(*args,guard=guard,secret="x"*32,consent=True,approved_calls=2)
+                runner.assert_not_called()
+                execute(*args,guard=guard,secret="x"*32,consent=True,approved_calls=1)
+                runner.assert_called_once()
+                self.assertEqual(guard.remaining,1)
             p=plan(path,["SYN-R"],["SYN-C","SYN-I"],budget=1000)
             self.assertEqual(len(p["batches"]),2)
             self.assertEqual(p["manifest"]["planned_units"],2)
