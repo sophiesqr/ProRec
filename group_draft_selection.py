@@ -1,8 +1,8 @@
 """Bound group-draft context without changing or hiding the original group reports."""
-import json,re
+import json
+from source_verification import reference_candidates
 
 MAX_FINDINGS_CHARS=100000
-REF_PATTERN=re.compile(r"\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]")
 
 def size(value):
     # Match the serialization used by SynthesisClient.
@@ -38,7 +38,7 @@ def select_group_context(payload,groups,selected_originals,*,limit=MAX_FINDINGS_
         choices=[]
         for i,line in enumerate(report.splitlines(),1):
             if not line.strip():continue
-            keys={tuple(s.strip() for s in m.groups()) for m in REF_PATTERN.finditer(line)}
+            keys={(ref["source_id"],locator) for ref in reference_candidates(line) for locator in ref["locators"]}
             # Prioritize lines whose original references are actually available. Uncited
             # context may help interpretation; lines citing omitted originals are last.
             rank=0 if keys and keys<=index else 1 if not keys else 2

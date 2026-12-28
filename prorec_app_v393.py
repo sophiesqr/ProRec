@@ -367,12 +367,60 @@ def request_overview(i,c):
         out+=cited(c,label(g['kind'])+': “'+ ' '.join(g['quote'].split())+'” ('+g['file']+' · '+g['locator']+').',es)
     return out
 
+def source_summary(doc,c,category,items,selected):
+    """Conservative structured summary, not a substitute for semantic AI review."""
+    blocks=source_blocks(doc)
+    def first(pattern):
+        for e in blocks:
+            m=re.search(pattern,e["quote"],re.I)
+            if m:return m,e
+        return None
+    phrases=[];refs=[]
+    def add(text,e):
+        phrases.append(text);refs.append(e)
+    if category=="request":
+        own=[i for i in items if i["file"]==doc["path"]]
+        if own:
+            requested=[re.sub(r"^\s*\d+[.)]\s*(?:provide|supply|produce|furnish|give me)\s+","",i["quote"],flags=re.I).rstrip(".") for i in own]
+            return esc(f"Requests {len(own)} numbered record groups: "+"; ".join(requested)+".")+ " "+c.many(own)
+    if doc["classification"]=="agreement":
+        h=first(r"^\s*(executed\s+)?contract\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)(?:,\s*(?:fictional\s+)?vendor\s+([^.;]+))?")
+        if h:
+            m,e=h;add("Contract "+m[2]+(" identifies "+m[3].strip()+" as vendor" if m[3] else "")+(" and is labeled executed" if m[1] else ""),e)
+        for pat,label_name in [(r"authorized contract amount\s*:\s*(\$[\d,.]+)","States an authorized amount of "),(r"effective\s+(?:date\s*:\s*)?([A-Za-z]+\s+\d{1,2},\s+\d{4})","States an effective date of ")]:
+            h=first(pat)
+            if h:add(label_name+h[0][1],h[1])
+    elif doc["classification"]=="invoice_or_bill":
+        h=first(r"^\s*invoice\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)(?:,\s*dated\s+([A-Za-z]+\s+\d{1,2},\s+\d{4}))?")
+        if h:
+            m,e=h;add("Invoice "+m[1]+(" dated "+m[2] if m[2] else ""),e)
+        h=first(r"references?\s+(?:executed\s+)?contract\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)")
+        if h:add("Links the invoice to contract "+h[0][1],h[1])
+        h=first(r"invoice amount\s*:\s*(\$[\d,.]+)")
+        if h:add("States an invoiced amount of "+h[0][1],h[1])
+        h=first(r"is not a receipt or proof of payment")
+        if h:add("Expressly states that the invoice does not establish payment",h[1])
+    elif category=="correspondence":
+        h=first(r"response dated\s+([A-Za-z]+\s+\d{1,2},\s+\d{4})\s*:\s*attached are\s+([^.;]+)")
+        if h:add("The "+h[0][1]+" response reports supplying "+h[0][2],h[1])
+        h=first(r"payment voucher\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\s+is referenced in (?:the )?accounting system")
+        if h:add("Identifies an accounting-system reference to voucher "+h[0][1],h[1])
+        h=first(r"no voucher or proof of payment is attached")
+        if h:add("Reports that neither the voucher nor proof of payment was attached",h[1])
+    if phrases:return esc(". ".join(phrases)+".")+" "+c.many(refs)
+    # An unfamiliar layout cannot be honestly summarized by simple lexical rules.
+    # Preserve the most important exact excerpt as evidence, and label the limitation.
+    if selected:
+        return esc("Preliminary screening could not establish a substantive summary. Review the AI draft. Relevant source wording: ")+("; ".join("“"+esc(" ".join(e["quote"].split()))+"” "+c.add(e) for e in selected[:2]))
+    return esc("No usable source text was identified; review the original record.")
+
+
 def source_description(doc,c,category,items):
     title,header,selected=selected_source_evidence(doc)
     links=[i['file']+' item '+str(i['number']) for i in items if any(x['file']==doc['path'] for x in i['production_pages']+i['correspondence_pages']) or i['file']==doc['path']]
     title_cell=esc(' '.join(title['quote'].split()) if title else doc['path'])+(' '+c.add(title) if title else '')
     # Show short, exact passages and retain enough context for table rows, negation and reported statements.
-    summary=esc('Key source passages: ')+(' · '.join('“'+esc(' '.join(e['quote'].split()))+'” '+c.add(e) for e in ([header] if header else [])+selected) or 'No extracted text available.')
+    summary=source_summary(doc,c,category,items,([header] if header else [])+selected)
     notes='Related to '+', '.join(links) if links else 'No direct request reference identified; relevance requires review.'
     related=[g for i in items for g in i['production_gap_leads'] if g['file']==doc['path']]
     if related:notes+=' Issues: '+ '; '.join(dict.fromkeys(label(g['kind']) for g in related))+'.'

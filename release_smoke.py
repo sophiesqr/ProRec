@@ -58,7 +58,7 @@ def smoke(port,host):
     # Test the actual exported rule-based report, not just extraction success.
     status,_,visual=call("/api/visual-report/"+jid+"?louisiana=1",cookie=cookie,token=token)
     assert status==200,(status,visual[:1000])
-    for expected in (b"Of 3 numbered request items",b"$150.00",b"No production reference was identified for PV-400",b"Preliminary rule-based review (no AI analysis)"):
+    for expected in (b"Of 3 numbered request items",b"$150.00",b"No production reference was identified for PV-400",b"Preliminary rule-based review (no AI analysis)",b"States an authorized amount of $1,200.00",b"States an invoiced amount of $1,350.00"):
         assert expected in visual,expected
     digest=hashlib.sha256(visual).hexdigest()
     status,_,docx=call("/api/full-report/"+jid+"?louisiana=1&format=docx&sha256="+digest,cookie=cookie,token=token)

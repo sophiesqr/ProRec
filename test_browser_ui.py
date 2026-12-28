@@ -90,6 +90,10 @@ class BrowserUI(unittest.TestCase):
                 expect(report).to_contain_text(expected)
             for button in ("#ai-report-download","#ai-word","#ai-pdf"):expect(page.locator(button)).to_be_enabled()
             ledger["global_status"]="LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS"
+            ledger["temporal_obligations_screen"]={"scope":"Supplied text only","as_of":"2026-12-28","findings":[
+                {"contract_identifier":"CN-100","kind":"expiration","date":"2025-12-31","status":"PAST DATE; NO IDENTIFIABLE RENEWAL",
+                 "qualification":"Review both explanations.","clause":{"quote":"Contract expires on December 31, 2025","source_id":"SYN-C","locator":"page:2"},
+                 "renewal_candidates":[],"followup":"Request renewal or extension and clarification."}]}
             ledger["limited_cross_group_draft"]={"report":"SYNTHETIC targeted draft", "coverage":{"selected_units":3,"total_units":5},
                 "citation_review":{"status":"LOCATORS FOUND","count":1,"unresolved":0,"references":[{"source_id":"SYN-P","locator":"page:3","status":"LOCATOR FOUND"}]},
                 "selection_provenance":[{"source":{"source_id":"SYN-P","locator":"page:3"},"linked_from":{"source_id":"SYN-I","locator":"page:6"},"shared_identifier":"pv-400","hops":3}],
@@ -97,6 +101,8 @@ class BrowserUI(unittest.TestCase):
                 "request_identifier_coverage":[{"identifier":"cn-100","status":"CANDIDATES OMITTED","selected_units":0,"candidate_units":8},{"identifier":"cn-200","status":"CANDIDATES INCLUDED","selected_units":1,"candidate_units":1}]}
             page.locator("#ai-view").click()
             expect(report).to_contain_text("SYNTHETIC targeted draft")
+            expect(report).to_contain_text("CN-100 | expiration 2025-12-31")
+            expect(report).to_contain_text("Request renewal or extension and clarification.")
             expect(report).to_contain_text("Candidate relationships in targeted synthesis (1)")
             expect(report).to_contain_text("Requested identifier coverage (1 require review of 2)")
             expect(report).to_contain_text("Group draft context coverage (excerpted)")

@@ -3,6 +3,16 @@ import io, re
 
 MAX_CHARS=500000
 
+def calibrated_draft(draft):
+    """Do not turn record identification into a certification of completeness.
+    The original model wording remains unchanged in the JSON ledger.
+    """
+    import re
+    value=re.sub(r"\*\*fully produced\*\*", "**Record identified; completeness unverified**",draft,flags=re.I)
+    value=re.sub(r"(?i)\bFully produced based on (?:the )?supplied record identification\.",
+                 "Record identified in the supplied production; completeness unverified.",value)
+    return value
+
 def report_text(ledger):
     lines=["PROREC | AI INVESTIGATIVE DRAFT",
            "Independent source and legal verification required.",
@@ -25,7 +35,23 @@ def report_text(ledger):
         lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
-    lines.extend([draft,"","EVIDENCE COVERAGE"])
+    display=calibrated_draft(draft)
+    if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
+    lines.extend([display,""])
+    temporal=ledger.get("temporal_obligations_screen") or {}
+    if temporal.get("findings"):
+        lines.extend(["## Contract term and renewal follow-up",temporal["scope"],f"Assessment date: {temporal['as_of']}"])
+        for finding in temporal["findings"]:
+            lines.append(f"### {finding['contract_identifier']} — {finding['kind']} {finding['date']}")
+            lines.append(finding["status"])
+            clause=finding["clause"];lines.append(f"Source clause: “{clause['quote']}” ({clause['source_id']}, {clause['locator']})")
+            for item in finding["automatic_renewal_language"]:
+                lines.append(f"Automatic-renewal wording: “{item['quote']}” ({item['source_id']}, {item['locator']})")
+            for candidate in finding["renewal_candidates"]:
+                h=candidate["heading"];ref=candidate["contract_reference"]
+                lines.append(f"Related candidate: “{h['quote']}” ({h['source_id']}, {h['locator']}); contract reference {ref['locator']}")
+            lines.extend([finding["qualification"],finding["followup"],""])
+    lines.append("EVIDENCE COVERAGE")
     coverage=ledger.get("report_coverage")
     if coverage:
         lines.extend([coverage["scope_note"],
@@ -89,16 +115,31 @@ def report_text(ledger):
         raise ValueError("Unsupported control characters; use JSON evidence ledger")
     return text
 
-def export_docx(text):
-    from docx import Document
-    from docx.shared import Pt
-    d=Document()
-    d.styles["Normal"].font.size=Pt(10)
-    for i,line in enumerate(text.splitlines()):
-        if i==0:d.add_heading(line,0)
-        elif line in ("EVIDENCE COVERAGE","CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION","LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS"):d.add_heading(line,1)
-        else:d.add_paragraph(line)
-    out=io.BytesIO();d.save(out);return out.getvalue()
+def compact_review_appendices(text):
+    lines=text.splitlines();out=[];i=0
+    while i<len(lines):
+        line=lines[i]
+        if line=="CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION":
+            out.append(line);i+=1
+            while i<len(lines) and lines[i]!="LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS":
+                if not lines[i].endswith(" | LOCATOR FOUND"):out.append(lines[i])
+                i+=1
+            out.append("See the JSON ledger for full per-citation locator results.")
+            continue
+        if line=="LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS":
+            out.append(line);i+=1;unassessed=[]
+            while i<len(lines):
+                if re.match(r"^La\. R\.S\. ",lines[i]) and i+3<len(lines) and lines[i+3]=="NO KEYWORD CANDIDATE - NOT ASSESSED":
+                    unassessed.append(lines[i].split(" — ",1)[0]);i+=4;continue
+                out.append(lines[i]);i+=1
+            if unassessed:out.append("No keyword candidate identified (not assessed): "+"; ".join(unassessed)+". Full statutory screening questions and links remain in the JSON ledger.")
+            continue
+        out.append(line);i+=1
+    return "\n".join(out)
+
+def export_docx(text,source_names=None):
+    from ai_report_render import render_docx
+    return render_docx(compact_review_appendices(text),source_names)
 
 def export_pdf(text):
     import fitz
@@ -137,7 +178,7 @@ def export_pdf(text):
 
 def export(ledger,kind):
     text=report_text(ledger)
-    if kind=="docx":return export_docx(text)
+    if kind=="docx":return export_docx(text,{d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])})
     if kind=="pdf":return export_pdf(text)
     if kind=="md":return text.encode("utf-8")
     raise ValueError("Unsupported report export format")

@@ -95,6 +95,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         from source_verification import verify_report_references
         ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b])
     ledger["cross_batch_identifier_index"]=build_index(p["requests"],p["batches"])
+    from temporal_obligations import screen_temporal_obligations
+    ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in p["batches"] for e in b])
     from louisiana_compliance import screen
     ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in p["batches"] for e in b])
     save_ledger(output_path,ledger)

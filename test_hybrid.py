@@ -219,6 +219,64 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(original[ref["start"]:ref["end"]],ref["quote"])
         docs["b"]["units"][0]["text"]="Invoice INV-300 references executed contract CN-999."
         self.assertEqual(explicit_contract_invoice_variances(docs,manifest),[])
+    def test_live_style_line_citations_and_copy_fee_specificity(self):
+        from dify_backend import Evidence
+        from source_verification import verify_report_references
+        from louisiana_compliance import screen
+        source="DOC-292fecb55fff62df50d21b9b"
+        e=[Evidence(source,f"line:{i}","synthetic") for i in range(1,5)]
+        report=f"Contract identified ({source}, lines 2–4). Amount ({source}, line 3). Invented range ({source}, lines 4–6)."
+        r=verify_report_references(report,e)
+        self.assertEqual(r["count"],3)
+        self.assertEqual(r["unresolved"],1)
+        self.assertEqual(r["references"][-1]["missing_locators"],["line:5","line:6"])
+        response=screen([], [Evidence("SYN-P","line:1","Invoice proof of payment"),Evidence("SYN-C","line:2","Copying fees of $1 per page")])
+        fee=next(x for x in response["checks"] if x["id"]=="LA-32-C")
+        self.assertEqual(fee["candidate_locations"],[{"source_id":"SYN-C","locator":"line:2"}])
+    def test_professional_word_tables_and_aliases(self):
+        import io
+        from docx import Document
+        from ai_report_export import export
+        source="DOC-292fecb55fff62df50d21b9b"
+        report=f"## 1. Executive Summary\n**Important** finding ({source}, line 3).\n## 2. Inventory\n| Source ID | Classification | Relevant contents and scope |\n|---|---|---|\n| {source} | Contract | Authorized amount $1200 |\n## 3. Request-by-Request Reconciliation Table\n| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties or human review requirements | Supporting evidence |\n|---|---|---|---|---|---|---|\n| 1 | CN-100 | **FULLY PRODUCED** | {source} | No specific gap | Verify completeness | [Source: {source} | Locator: line:3] |\nEND OF LEXAUDIT REPORT"
+        ledger={"global_status":"SINGLE BATCH DRAFT","global_report_candidate":report,"manifest":{"documents":[{"id":source,"path":"contract.txt","role":"production","status":"complete"}]}}
+        d=Document(io.BytesIO(export(ledger,"docx")))
+        self.assertEqual([(len(t.rows),len(t.columns)) for t in d.tables],[(2,3),(2,7),(2,4)])
+        self.assertEqual(d.tables[1].cell(1,3).text,"contract.txt")
+        self.assertIn("contract.txt",d.tables[1].cell(1,6).text)
+        self.assertIn(source,d.tables[2].cell(1,0).text)
+        self.assertTrue(any(s.page_width>s.page_height for s in d.sections))
+        self.assertTrue(any(r.bold and r.text=="Important" for p in d.paragraphs for r in p.runs))
+        self.assertFalse(any(p.text.startswith("##") or p.text=="END OF LEXAUDIT REPORT" for p in d.paragraphs))
+    def test_temporal_renewal_screen(self):
+        from temporal_obligations import screen_temporal_obligations
+        from dify_backend import Evidence
+        from datetime import date
+        contract=[Evidence("SYN-C","line:1","Executed contract CN-100"),
+                  Evidence("SYN-C","line:2","This contract expires on December 31, 2025."),
+                  Evidence("SYN-C","line:3","The contract must be renewed by 2027-01-01.")]
+        as_of=date(2026,12,28)
+        r=screen_temporal_obligations([],contract,as_of=as_of)
+        self.assertEqual(len(r["findings"]),1)
+        row=r["findings"][0]
+        self.assertEqual(row["date"],"2025-12-31")
+        self.assertEqual(row["clause"]["locator"],"line:2")
+        self.assertIn("NO IDENTIFIABLE RENEWAL",row["status"])
+        self.assertIn("not supplied or recognized",row["qualification"])
+        self.assertIn("Request any renewal",row["followup"])
+        extension=Evidence("SYN-A","page:1","Extension agreement referencing contract CN-100. New term pending review.")
+        row=screen_temporal_obligations([],contract+[extension],as_of=as_of)["findings"][0]
+        self.assertEqual(row["candidate_count"],1)
+        self.assertIn("CANDIDATE",row["status"])
+        wrong=Evidence("SYN-B","page:1","Extension agreement referencing contract CN-999.")
+        self.assertEqual(screen_temporal_obligations([],contract+[wrong],as_of=as_of)["findings"][0]["candidate_count"],0)
+        auto=Evidence("SYN-C","line:4","The agreement automatically renews unless notice is provided.")
+        self.assertTrue(screen_temporal_obligations([],contract+[auto],as_of=as_of)["findings"][0]["automatic_renewal_language"])
+        from ai_report_export import report_text
+        text=report_text({"global_report_candidate":"Synthetic draft","temporal_obligations_screen":r})
+        self.assertIn("Contract term and renewal follow-up",text)
+        self.assertIn("CN-100",text)
+        self.assertIn("2025-12-31",text)
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence

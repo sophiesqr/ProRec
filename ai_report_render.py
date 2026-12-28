@@ -1,0 +1,167 @@
+"""Professional, editable Word presentation of an untrusted AI Markdown draft.
+Only parse text markup. No embedded HTML, external content or executable fields.
+"""
+import io,re
+from docx import Document
+from docx.shared import Inches,Pt,RGBColor
+from docx.enum.section import WD_SECTION,WD_ORIENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT,WD_TABLE_ALIGNMENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+NAVY="20334C"; TEAL="205D62"; INK="263341"; MUTED="627083"
+APPENDIX_HEADINGS={"EVIDENCE COVERAGE","CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION",
+    "LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS","GROUP DRAFT CONTEXT COVERAGE",
+    "REQUESTED IDENTIFIER COVERAGE","CANDIDATE RELATIONSHIPS IN TARGETED SYNTHESIS"}
+SUBHEADINGS={"EXCLUDED FILES, PAGES AND REVIEW FLAGS"}
+
+def split_row(line):
+    """Split Markdown table cells without splitting bracketed citation pipes."""
+    line=line.strip()
+    if not line.startswith("|") or not line.endswith("|"):return None
+    cells=[];buf=[];depth=0;escaped=False
+    for ch in line[1:-1]:
+        if escaped:buf.append(ch);escaped=False;continue
+        if ch=="\\":escaped=True;continue
+        if ch=="[":depth+=1
+        elif ch=="]" and depth:depth-=1
+        if ch=="|" and depth==0:cells.append("".join(buf).strip());buf=[]
+        else:buf.append(ch)
+    if escaped:buf.append("\\")
+    cells.append("".join(buf).strip())
+    return cells
+
+def is_separator(cells):
+    return bool(cells) and all(re.fullmatch(r":?-{3,}:?",c.replace(" ","")) for c in cells)
+
+def blocks(text):
+    lines=text.splitlines();i=0
+    while i<len(lines):
+        line=lines[i].strip();i+=1
+        if not line:continue
+        if line=="END OF LEXAUDIT REPORT":continue
+        heading=re.match(r"^(#{1,6})\s+(.+)",line)
+        if heading:yield ("heading",heading[2]);continue
+        if line in APPENDIX_HEADINGS:yield ("heading",line.title());continue
+        if line in SUBHEADINGS:yield ("subheading",line.title());continue
+        if re.fullmatch(r"\*\*[^*]+\*\*\s*:?",line):yield ("subheading",line.strip("*").rstrip(":"));continue
+        if line.startswith("Source inventory (identifier | file | role | extraction status)"):
+            yield ("subheading","Source register")
+            rows=[["Source identifier","Source file","Role","Extraction"]]
+            while i<len(lines):
+                cells=[x.strip() for x in lines[i].split("|")]
+                if len(cells)!=4 or not cells[0]:break
+                rows.append(cells);i+=1
+            if len(rows)>1:yield ("table",rows)
+            continue
+        row=split_row(line)
+        if row and i<len(lines) and is_separator(split_row(lines[i])):
+            i+=1;rows=[row]
+            while i<len(lines):
+                nextrow=split_row(lines[i])
+                if not nextrow:break
+                if len(nextrow)!=len(row):break  # retain malformed content as ordinary text below
+                rows.append(nextrow);i+=1
+            yield ("table",rows);continue
+        if re.match(r"^[-*]\s+",line):yield ("bullet",re.sub(r"^[-*]\s+","",line));continue
+        if re.match(r"^\d+[.)]\s+",line):yield ("numbered",line);continue
+        yield ("paragraph",line)
+
+def source_aliases(text,source_names):
+    if not source_names:return text
+    pattern=r"(?<![\w-])(?:"+"|".join(re.escape(k) for k in sorted(source_names,key=len,reverse=True))+r")(?![\w-])"
+    return re.sub(pattern,lambda m:source_names[m.group()],text)
+
+def inline(p,text,source_names=None,*,bold=False,color=None):
+    text=source_aliases(text,source_names)
+    # Preserve unsupported markup as literal text rather than losing content.
+    for part in re.split(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))",text):
+        if not part:continue
+        strong=part.startswith("**") and part.endswith("**")
+        emphasis=not strong and part.startswith("*") and part.endswith("*")
+        run=p.add_run(part[2:-2] if strong else part[1:-1] if emphasis else part)
+        run.bold=bold or strong
+        run.italic=emphasis
+        if color:run.font.color.rgb=RGBColor.from_string(color)
+
+def field(paragraph,kind):
+    r=paragraph.add_run();f=OxmlElement("w:fldSimple");f.set(qn("w:instr"),kind);r._r.addnext(f)
+
+def section_layout(sec,landscape):
+    sec.orientation=WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
+    sec.page_width=Inches(11 if landscape else 8.5);sec.page_height=Inches(8.5 if landscape else 11)
+    sec.left_margin=sec.right_margin=Inches(.65 if landscape else .72)
+    sec.top_margin=sec.bottom_margin=Inches(.65)
+    sec.header_distance=sec.footer_distance=Inches(.28)
+
+def configure(d):
+    for name,size,color in [("Normal",10.5,INK),("Title",23,NAVY),("Heading 1",15,NAVY),("Heading 2",12,TEAL),("List Bullet",10.5,INK),("List Paragraph",10.5,INK)]:
+        style=d.styles[name];style.font.name="Aptos";style.font.size=Pt(size);style.font.color.rgb=RGBColor.from_string(color)
+        pf=style.paragraph_format;pf.space_after=Pt(5);pf.line_spacing=1.08
+        if name.startswith("Heading"):pf.space_before=Pt(11);pf.keep_with_next=True
+    sec=d.sections[0];section_layout(sec,False)
+    header=sec.header.paragraphs[0];header.alignment=WD_ALIGN_PARAGRAPH.RIGHT
+    r=header.add_run("PROREC  /  PUBLIC RECORDS INTELLIGENCE");r.font.name="Aptos";r.font.size=Pt(8);r.font.bold=True;r.font.color.rgb=RGBColor.from_string(MUTED)
+    footer=sec.footer.paragraphs[0];footer.alignment=WD_ALIGN_PARAGRAPH.RIGHT
+    r=footer.add_run("Investigative draft  •  ");r.font.name="Aptos";r.font.size=Pt(8);r.font.color.rgb=RGBColor.from_string(MUTED);field(footer,"PAGE")
+
+def shade(cell,fill):
+    tcPr=cell._tc.get_or_add_tcPr();sh=OxmlElement("w:shd");sh.set(qn("w:fill"),fill);tcPr.append(sh)
+
+def table(d,rows,aliases,landscape):
+    n=len(rows[0])
+    t=d.add_table(rows=0,cols=n);t.style="Table Grid";t.autofit=False;t.alignment=WD_TABLE_ALIGNMENT.CENTER
+    # Explicit widths keep the seven-column reconciliation matrix legible.
+    weights=([.065,.18,.125,.12,.16,.185,.165] if n==7 else [.23,.25,.52] if n==3 else [.38,.30,.16,.16] if n==4 else [1/n]*n)
+    available=9.7 if landscape else 7.06
+    for j,w in enumerate(weights):t.columns[j].width=Inches(available*w)
+    for idx,values in enumerate(rows):
+        row=t.add_row()
+        if idx==0:
+            trPr=row._tr.get_or_add_trPr();trPr.append(OxmlElement("w:tblHeader"))
+        for j,value in enumerate(values):
+            c=row.cells[j];c.width=Inches(available*weights[j]);c.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.TOP
+            if idx==0:shade(c,NAVY)
+            elif idx%2==0:shade(c,"F2F6F8")
+            p=c.paragraphs[0];p.paragraph_format.space_after=Pt(3);p.paragraph_format.space_before=Pt(3);p.paragraph_format.line_spacing=1.0
+            if idx==0:
+                value={"Source ID":"Source file" if aliases else "Source ID","Request identifier":"Item",
+                       "Primary production status":"Production status","Responsive document identifiers":"Responsive records",
+                       "Established deficiencies":"Documented gaps","Residual uncertainties or human review requirements":"Questions for review",
+                       "Supporting evidence":"Source citations","Relevant contents and scope":"Source summary"}.get(value,value)
+            inline(p,value,aliases,bold=idx==0,color="FFFFFF" if idx==0 else INK)
+            for r in p.runs:r.font.size=Pt(8.5 if n>=6 else 9.5)
+    return t
+
+def render_docx(text,source_names=None):
+    source_names=source_names or {};d=Document();configure(d)
+    d.core_properties.title="ProRec | AI investigative draft";d.core_properties.author="ProRec"
+    parsed=list(blocks(text));landscape=False;appendix=False;i=0
+    while i<len(parsed):
+        kind,value=parsed[i]
+        next_wide=(i+1<len(parsed) and parsed[i+1][0]=="table" and len(parsed[i+1][1][0])>=5)
+        if kind=="heading" and next_wide and not landscape:
+            section_layout(d.add_section(WD_SECTION.NEW_PAGE),True);landscape=True
+        if kind=="table":
+            wide=len(value[0])>=5
+            if wide and not landscape:section_layout(d.add_section(WD_SECTION.NEW_PAGE),True);landscape=True
+            table(d,value,source_names if not appendix else {},landscape)
+            if wide:section_layout(d.add_section(WD_SECTION.NEW_PAGE),False);landscape=False
+        else:
+            if value.casefold()=="evidence coverage":appendix=True
+            aliases={} if appendix else source_names
+            if i==0:
+                p=d.add_paragraph(style="Title");inline(p,value,aliases)
+            elif kind=="heading":
+                p=d.add_paragraph(style="Heading 1");inline(p,value,aliases)
+            elif kind=="subheading":
+                p=d.add_paragraph(style="Heading 2");inline(p,value,aliases)
+            else:
+                p=d.add_paragraph(style="List Bullet" if kind=="bullet" else "List Paragraph" if kind=="numbered" else "Normal")
+                inline(p,value,aliases)
+                if i<=4:
+                    p.paragraph_format.space_after=Pt(3)
+                    for r in p.runs:r.font.size=Pt(9);r.font.color.rgb=RGBColor.from_string(MUTED)
+        i+=1
+    out=io.BytesIO();d.save(out);return out.getvalue()
