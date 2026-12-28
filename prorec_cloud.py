@@ -29,6 +29,8 @@ SESSION_TTL = 900
 MAX_UPLOAD = 350 * 1024 * 1024
 MAX_TOTAL = 350 * 1024 * 1024
 MAX_ACTIVE_WORKSPACES = 4
+MAX_SESSIONS = 32
+MAX_REQUEST_SECONDS_IDLE = 60
 
 sessions = {}
 lock = threading.RLock()
@@ -116,9 +118,9 @@ class CloudWorkspace(prorec.base.Workspace):
             active = sum(bool(s["workspace"].jobs) for s in sessions.values())
             if not self.jobs and active >= MAX_ACTIVE_WORKSPACES:
                 raise ValueError("Analysis workspaces are busy. You can still explore ProRec; retry creating an investigation later.")
-        if len(self.jobs) >= 5:
-            raise ValueError("Cloud investigation limit reached.")
-        return super().new(mode, confirmed, hypothetical, database)
+            if len(self.jobs) >= 5:
+                raise ValueError("Cloud investigation limit reached.")
+            return super().new(mode, confirmed, hypothetical, database)
 
     def start(self, jid):
         if not analysis_slot.acquire(blocking=False):
@@ -190,6 +192,10 @@ def cleanup():
 
 class Gateway(BaseHTTPRequestHandler):
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(MAX_REQUEST_SECONDS_IDLE)
+
     def log_message(self, *args):
         pass
 
@@ -257,10 +263,21 @@ class Gateway(BaseHTTPRequestHandler):
                 if method != "GET" or path != "/":
                     return self.reject(403, "Open the ProRec homepage first.")
 
+                if len(sessions) >= MAX_SESSIONS:
+                    # Reclaim only inactive empty visitor workspaces; never evict investigations.
+                    empty = [(key,s) for key,s in sessions.items() if not s["active"] and not s["workspace"].jobs]
+                    if not empty:
+                        return self.reject(503,"Cloud capacity reached; retry later.")
+                    key,victim=min(empty,key=lambda pair:pair[1]["last"])
+                    shutil.rmtree(victim["workspace"].root,ignore_errors=True)
+                    del sessions[key]
                 sid = secrets.token_urlsafe(32)
-                workspace = CloudWorkspace(
-                    Path(tempfile.mkdtemp(prefix="prorec-cloud-"))
-                )
+                root = Path(tempfile.mkdtemp(prefix="prorec-cloud-"))
+                try:
+                    workspace = CloudWorkspace(root)
+                except Exception:
+                    shutil.rmtree(root,ignore_errors=True)
+                    return self.reject(503,"Workspace initialization failed.")
 
                 session = {
                     "workspace": workspace,
@@ -334,9 +351,12 @@ class Gateway(BaseHTTPRequestHandler):
                     if path=="/ai/execute":
                         if job.get("ai_status",{}).get("state") in ("running","complete"):
                             return inner.js(409,{"error":"AI investigation already started"})
-                        if not ai_slot.acquire(blocking=False):
-                            return inner.js(409,{"error":"AI analysis busy"})
                         from guarded_investigation import execute
+                        if not analysis_slot.acquire(blocking=False):
+                            return inner.js(409,{"error":"Another analysis or export is running"})
+                        if not ai_slot.acquire(blocking=False):
+                            analysis_slot.release()
+                            return inner.js(409,{"error":"AI analysis busy"})
                         output=job["folder"]/"ai-ledger.json"
                         job["ai_status"]={"state":"running","message":"Preparing and executing authorized analysis"}
                         with lock:
@@ -356,12 +376,14 @@ class Gateway(BaseHTTPRequestHandler):
                                     session["active"]-=1
                                     session["last"]=time.monotonic()
                                 ai_slot.release()
+                                analysis_slot.release()
                         try:
                             threading.Thread(target=worker,daemon=True).start()
                         except Exception:
                             with lock:
                                 session["active"]-=1
                             ai_slot.release()
+                            analysis_slot.release()
                             job["ai_status"]={"state":"failed"}
                             raise
                         return inner.js(202,{"state":"running"})
