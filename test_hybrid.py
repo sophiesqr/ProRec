@@ -61,6 +61,24 @@ class HybridTest(unittest.TestCase):
                 self.assertIsNone(result["global_report_candidate"])
                 self.assertGreater(result["limited_cross_group_draft"]["coverage"]["omitted_units"],0)
                 self.assertTrue((Path(tmp)/"ledger.json").is_file())
+    def test_linked_retrieval(self):
+        from dify_backend import Evidence
+        from targeted_evidence import retrieve
+        evidence=[Evidence("SYN-A-1","page:1","Synthetic contract references SYN-M-7"),
+                  Evidence("SYN-B-2","page:1","SYN-M-7 modification"),
+                  Evidence("SYN-C-3","page:1","Unrelated fictional inventory")]
+        result=retrieve("contract",evidence,budget=1000)
+        self.assertEqual(result["evidence"],evidence[:2])
+        self.assertEqual(result["manifest"]["linked_selected_units"],1)
+        self.assertEqual(result["manifest"]["omitted_units"],1)
+        balanced=[Evidence("SYN-C-1","page:1","contract "*75),
+                  Evidence("SYN-C-2","page:1","contract "*75),
+                  Evidence("SYN-I-1","page:1","invoice "*20)]
+        result=retrieve("contract invoice",balanced,budget=1000,request_queries=["contract","invoice"])
+        self.assertIn(balanced[0],result["evidence"])
+        self.assertIn(balanced[2],result["evidence"])
+        self.assertEqual(result["manifest"]["request_units_with_selected_candidates"],2)
+        self.assertFalse(result["manifest"]["exhaustive"])
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
