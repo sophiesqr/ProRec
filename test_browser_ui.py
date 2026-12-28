@@ -126,3 +126,40 @@ class BrowserUI(unittest.TestCase):
                 page.locator("#session-delete").click()
             self.assertEqual(deleted,[{"confirm_delete":True}])
             browser.close()
+
+    def test_busy_cloud_keeps_staged_uploads_for_retry(self):
+        from prorec_cloud import cloud_ui,prorec
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page()
+            counts={"new":0,"upload":0,"start":0,"discard":0,"categories":0}
+            page.on("pageerror",lambda e:self.fail(str(e)))
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/":route.fulfill(content_type="text/html; charset=utf-8",body=cloud_ui(prorec.base.upload_page("synthetic-token")))
+                elif path=="/new":counts["new"]+=1;route.fulfill(json={"id":"SYN-JOB"})
+                elif path.startswith("/upload/"):counts["upload"]+=1;route.fulfill(json={"ok":True})
+                elif path.startswith("/categories/"):counts["categories"]+=1;route.fulfill(json={"ok":True})
+                elif path.startswith("/start/"):
+                    counts["start"]+=1
+                    if counts["start"]==1:route.fulfill(status=400,json={"error":"Another cloud analysis is running. Please retry shortly."})
+                    else:route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Complete","folder":"synthetic","summary":{}})
+                elif path.startswith("/report/"):route.fulfill(content_type="text/plain",body="Synthetic report")
+                elif path.startswith("/discard/"):counts["discard"]+=1;route.fulfill(json={"ok":True})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply)
+            page.goto("https://test.invalid/")
+            page.locator('input[name="route"][value="mixed"]').check()
+            page.locator("#requestFiles").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"fictional request"})
+            page.locator("#files").set_input_files({"name":"production.txt","mimeType":"text/plain","buffer":b"fictional record"})
+            page.locator("#confirm").check()
+            page.locator("#start").click()
+            expect(page.locator("#start")).to_have_text("Retry analysis")
+            expect(page.locator("#error")).to_contain_text("no re-upload is needed")
+            expect(page.locator("#files")).to_be_disabled()
+            self.assertEqual(counts,{"new":1,"upload":2,"start":1,"discard":0,"categories":1})
+            page.locator("#start").click()
+            expect(page.locator("#preview")).to_contain_text("Synthetic report")
+            self.assertEqual(counts,{"new":1,"upload":2,"start":2,"discard":0,"categories":1})
+            browser.close()

@@ -83,6 +83,48 @@ def cloud_ui(page):
     }
     for old, new in replacements.items():
         page = page.replace(old, new)
+    if "let jid=null,timer=null,busy=false,reportText='';" in page:
+        page=cloud_retry_ui(page)
+    return page
+
+
+def cloud_retry_ui(page):
+    """Preserve staged uploads when the shared analysis slot is occupied."""
+    init="let jid=null,timer=null,busy=false,reportText='';"
+    if init not in page:return page
+    page=page.replace(init,init+"""let stagedStart=false;const originalStartLabel=$('start').textContent;
+function waitingForSlot(message){
+ busy=false;$('start').disabled=false;$('start').textContent='Retry analysis';$('reset').hidden=false;$('bar').hidden=true;
+ $('state').textContent='Uploads staged';$('message').textContent='Your uploaded files are retained. Closing this tab does not stop an active investigation.';
+ $('error').textContent=message;
+}
+async function afterStart(){
+ stagedStart=false;$('start').textContent=originalStartLabel;$('reset').hidden=true;
+ await poll();if(!$('bar').hidden)timer=setInterval(poll,1600);
+}
+async function recoverStagedStart(e){
+ if(e.message.includes('Another cloud analysis is running')){waitingForSlot('Server busy. Wait and click Retry analysis; no re-upload is needed.');return;}
+ // A lost response may mean the job started. Check status before allowing retry.
+ try{const state=await api('/status/'+jid);
+ if(state.state==='uploading'){waitingForSlot('Start did not complete. Retry analysis when ready. '+e.message);return;}
+ if(['queued','ingesting','reporting','complete','failed'].includes(state.state)){await afterStart();return;}
+ }catch(_){}
+ $('bar').hidden=true;$('reset').hidden=false;$('error').textContent='Unable to confirm whether analysis started. Refresh the homepage before trying again. '+e.message;
+}
+async function retryStagedStart(){
+ lock(true);$('bar').hidden=false;try{await post('/start/'+jid,{});await afterStart();}catch(e){await recoverStagedStart(e);}
+}
+""",1)
+    marker="$('start').onclick=async()=>{if(busy)return;"
+    start="await post('/start/'+jid,{});await poll();if(!$('bar').hidden)timer=setInterval(poll,1600);"
+    error="catch(e){$('error').textContent=e.message;$('bar').hidden=true;if(jid)"
+    reset="$('reset').onclick=()=>{"
+    # Fail rather than silently render an incompatible generated workflow.
+    if not all(x in page for x in (marker,start,error,reset)):raise ValueError("Cloud retry UI integration needs review")
+    page=page.replace(marker,marker+"if(stagedStart){await retryStagedStart();return;}",1)
+    page=page.replace(start,"stagedStart=true;await post('/start/'+jid,{});await afterStart();",1)
+    page=page.replace(error,"catch(e){if(stagedStart){await recoverStagedStart(e);return;}$('error').textContent=e.message;$('bar').hidden=true;if(jid)",1)
+    page=page.replace(reset,"$('reset').onclick=async()=>{if(stagedStart){if(!confirm('Discard these staged uploads and start over?'))return;try{await post('/discard/'+jid,{});}catch(e){$('error').textContent='Could not discard staged uploads. Refresh the homepage. '+e.message;return;}stagedStart=false;$('start').textContent=originalStartLabel;}",1)
     return page
 
 # Update generated report scope, not source quotations or evidence markers.
@@ -115,12 +157,27 @@ class CloudWorkspace(prorec.base.Workspace):
         if mode == "database":
             raise ValueError("Database mode is unavailable online.")
         with lock:
+            with self.lock:
+                for jid,job in list(self.jobs.items()):
+                    if job["state"]=="discarded" and remove_workspace_files(job["folder"]):
+                        del self.jobs[jid]
             active = sum(bool(s["workspace"].jobs) for s in sessions.values())
             if not self.jobs and active >= MAX_ACTIVE_WORKSPACES:
                 raise ValueError("Analysis workspaces are busy. You can still explore ProRec; retry creating an investigation later.")
             if len(self.jobs) >= 5:
                 raise ValueError("Cloud investigation limit reached.")
             return super().new(mode, confirmed, hypothetical, database)
+
+    def discard(self,jid):
+        # Only the base class's explicitly abandoned, unfinished uploads are eligible.
+        # Recover their temporary disk quota and investigation slot immediately.
+        with self.lock:
+            super().discard(jid)
+            job=self.jobs[jid]
+            if remove_workspace_files(job["folder"]):
+                del self.jobs[jid]
+            else:
+                job["message"]="Input abandoned; temporary cleanup will retry when creating another investigation."
 
     def start(self, jid):
         if not analysis_slot.acquire(blocking=False):

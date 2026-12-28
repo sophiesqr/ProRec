@@ -45,6 +45,13 @@ class CloudIntegration(unittest.TestCase):
                     return b
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie)[0],403)
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie,token=token,extra={"Origin":"https://other.invalid"})[0],403)
+                # Abandoned staging attempts must not consume the five-job quota.
+                for _ in range(7):
+                    abandoned=json.loads(post("/new",{"mode":"mixed","confirmed":True}))["id"]
+                    abandoned_job=cloud.sessions[cookie.split("=",1)[1]]["workspace"].get(abandoned)
+                    abandoned_root=abandoned_job["folder"]
+                    post("/discard/"+abandoned,{})
+                    self.assertFalse(abandoned_root.exists())
                 jid=json.loads(post("/new",{"mode":"mixed","confirmed":True}))["id"]
                 uploads=[("request.txt",b"SYNTHETIC ONLY. Fictional Alder Lantern Records Bureau. Request SYN-R-1: provide contract SYN-C-1."),("contract.txt",b"SYNTHETIC ONLY. Fictional Violet Compass Works contract SYN-C-1 for 1200 fictional dollars.")]
                 if partial:
@@ -58,6 +65,16 @@ class CloudIntegration(unittest.TestCase):
                     s,h,b=call("/upload/"+jid,data,cookie=cookie,token=token,raw=True,extra={"X-File-Name":name})
                     self.assertEqual(s,200,b)
                 post("/categories/"+jid,{name:"request" if name=="request.txt" else "production" for name,_ in uploads})
+                # A busy slot leaves the exact staged job and category manifest intact.
+                self.assertTrue(cloud.analysis_slot.acquire(blocking=False))
+                try:
+                    for _ in range(6):
+                        reply=post("/start/"+jid,{},400)
+                        self.assertIn(b"Another cloud analysis is running",reply)
+                    job=cloud.sessions[cookie.split("=",1)[1]]["workspace"].get(jid)
+                    self.assertEqual(job["state"],"uploading")
+                    self.assertEqual(len(job["files"]),len(uploads))
+                finally:cloud.analysis_slot.release()
                 if partial:
                     # Simulate loss after inventory validation and before the extraction worker reads inputs.
                     original_run=cloud.CloudWorkspace.run
