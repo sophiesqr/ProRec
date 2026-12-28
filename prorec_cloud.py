@@ -20,13 +20,14 @@ PORT = int(os.environ.get("PORT", "10000"))
 HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
 ORIGIN = "https://" + HOST
 
-SESSION_TTL = 3600
+SESSION_TTL = 900
 MAX_SESSIONS = 4
-MAX_UPLOAD = 10 * 1024 * 1024
-MAX_TOTAL = 40 * 1024 * 1024
+MAX_UPLOAD = 350 * 1024 * 1024
+MAX_TOTAL = 350 * 1024 * 1024
 
 sessions = {}
 lock = threading.RLock()
+analysis_slot = threading.BoundedSemaphore(1)
 
 NOTICE = """
 <div style="background:#fff8eb;border:1px solid #d6b477;
@@ -37,7 +38,7 @@ All findings must be independently verified against original records.
 ProRec does not provide legal advice or establish legal violations.</p>
 <p>Upload only public, non-sensitive records. Do not upload confidential,
 privileged, sealed, or sensitive personal information.</p>
-<p>Workspaces are temporary. Download your reports before leaving.</p>
+<p>Workspaces expire after 15 minutes of inactivity when no analysis is running. Download your reports before leaving.</p>
 </div>
 """
 
@@ -58,6 +59,21 @@ class CloudWorkspace(prorec.base.Workspace):
         if len(self.jobs) >= 5:
             raise ValueError("Cloud investigation limit reached.")
         return super().new(mode, confirmed, hypothetical, database)
+
+    def start(self, jid):
+        if not analysis_slot.acquire(blocking=False):
+            raise ValueError("Another cloud analysis is running. Please retry shortly.")
+        try:
+            return super().start(jid)
+        except Exception:
+            analysis_slot.release()
+            raise
+
+    def run(self, jid):
+        try:
+            return super().run(jid)
+        finally:
+            analysis_slot.release()
 
     def upload(self, jid, name, length, stream):
         with self.lock:
