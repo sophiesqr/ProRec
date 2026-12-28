@@ -33,6 +33,9 @@ MAX_ACTIVE_WORKSPACES = 4
 sessions = {}
 lock = threading.RLock()
 analysis_slot = threading.BoundedSemaphore(1)
+from execution_guard import ExecutionGuard
+ai_guard = ExecutionGuard(int(os.environ.get("PROREC_AI_RUN_ALLOWANCE","0")))
+ai_slot = threading.BoundedSemaphore(1)
 
 WORKFLOW = """
 <section aria-label="ProRec investigative workflow" style="max-width:980px;margin:20px auto;padding:20px;border:1px solid #94a3b8;border-radius:12px"><h2>Public records investigation workflow</h2><p>From requests and productions to source-cited investigative findings.</p><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 01</small><h3 style="margin:6px 0">Upload requests, productions & correspondence</h3><p style="margin:0">Original and supplemental requests, produced records, agency responses and related correspondence.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 02</small><h3 style="margin:6px 0">Validate, extract & OCR</h3><p style="margin:0">Validate files; extract native text and structured data; OCR scanned PDFs; flag extraction failures.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 03</small><h3 style="margin:6px 0">Classify records & label contents</h3><p style="margin:0">Identify document type, headings, key contents, parties, dates and reference identifiers; index source evidence.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 04</small><h3 style="margin:6px 0">Analyze request scope & production coverage</h3><p style="margin:0">Identify request items, requested date ranges and record categories; inventory potentially responsive records and agency statements.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 05</small><h3 style="margin:6px 0">Cross-reference requests against productions</h3><p style="margin:0">Screen each request for related records, apparent partial coverage, no responsive record identified, and unresolved dispositions.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 06</small><h3 style="margin:6px 0">Identify gaps, inconsistencies & potential missing records</h3><p style="margin:0">Flag missing pages or execution details, earlier versions, conflicting dates or amounts, and references suggesting additional records may exist.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 07</small><h3 style="margin:6px 0">Louisiana Public Records Law compliance</h3><p style="margin:0">Analyze whether the custodian complied with Louisiana public records statutes.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 08</small><h3 style="margin:6px 0">Recommend supplemental requests</h3><p style="margin:0">Group investigative leads, prioritize follow-ups and draft proposed request language with supporting citations.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 09</small><h3 style="margin:6px 0">Verify evidence & draft investigative report</h3><p style="margin:0">Compile executive summary, inventory, request-by-request assessment, discrepancies, follow-ups, source citations and limitations for human review.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 10</small><h3 style="margin:6px 0">Reassess supplemental productions</h3><p style="margin:0">Compare cumulative snapshots where available; identify new evidence and unresolved requests without automatically closing them.</p></div><p>↺ Repeat with supplemental records. Screening results require human verification; a missing match does not establish withholding. Cumulative comparison requires categorized case snapshots.</p><p><a href="https://github.com/sophiesqr/ProRec" target="_blank" rel="noopener noreferrer">Explore the architecture on GitHub</a></p></section>
@@ -278,7 +281,7 @@ class Gateway(BaseHTTPRequestHandler):
         class CloudHandler(Parent):
 
             def dispatch(inner, method):
-                if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight"):
+                if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -294,6 +297,26 @@ class Gateway(BaseHTTPRequestHandler):
                     job=workspace.get(payload["job_id"])
                     if job["state"]!="complete" or not job["db"].is_file():
                         raise ValueError("Completed extracted investigation required")
+                    if path=="/ai/result":
+                        output=job["folder"]/"ai-ledger.json"
+                        if not output.is_file():
+                            return inner.js(404,{"error":"AI result unavailable"})
+                        return inner.send_data(200,output.read_bytes(),"application/json; charset=utf-8")
+                    if path=="/ai/execute":
+                        if not ai_slot.acquire(blocking=False):
+                            return inner.js(409,{"error":"AI analysis busy"})
+                        try:
+                            from guarded_investigation import execute
+                            from dify_backend import WorkflowError
+                            output=job["folder"]/"ai-ledger.json"
+                            ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
+                                guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
+                                approved_calls=payload.get("approved_calls"))
+                            return inner.js(200,{"global_status":ledger["global_status"],"result_ready":True})
+                        except WorkflowError:
+                            return inner.js(502,{"error":"AI workflow failed; remote outcome may be unknown. Do not retry automatically."})
+                        finally:
+                            ai_slot.release()
                     result=inventory(job["db"]) if path=="/ai/inventory" else preflight(job["db"],payload["request_ids"],payload["production_ids"])
                     return inner.js(200,result)
                 except (ValueError,TypeError,KeyError,OSError,sqlite3.Error):
