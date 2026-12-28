@@ -68,7 +68,7 @@ def create_fixture(root):
     for name,lines in RECORDS:
         path=records/name
         if not lines:
-            path.write_bytes(b"This is a deliberately unreadable fictional PDF.");continue
+            path.write_bytes(b"%PDF-1.7\nThis is a deliberately unreadable fictional PDF.\n");continue
         if path.suffix==".pdf":
             with fitz.open() as doc:
                 page=doc.new_page()
