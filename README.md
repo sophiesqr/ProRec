@@ -36,6 +36,11 @@ flowchart LR
 
 Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to explore eight fictional records, six request items, an invoice discrepancy, possible contract-term and signature gaps, a referenced payment voucher, and follow-up correspondence. The demo is curated, not a live model response.
 
+### Optional independent model-quality test
+
+- [Download 24 fictional mixed-format source records](demo/ProRec_Fictional_24_Records.zip). Unzip first; upload the two request files, 18 production files and four correspondence files in their matching guided folders.
+- [Download the separate reviewer spreadsheet](demo/ProRec_Fictional_24_Reviewer.xlsx). **Do not upload the reviewer spreadsheet to the AI.** It is a 14-finding manual evaluation with six critical-error checks for use only after a separately authorized live run. No live model accuracy has been measured with this pack.
+
 ## Report and investigative features
 
 - **Substantive factual assessment:** source-grounded narrative, competing explanations and specific follow-up questions.

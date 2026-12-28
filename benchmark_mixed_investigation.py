@@ -47,9 +47,9 @@ RUBRIC = {
  "scope": "Fictional benchmark, for independent HUMAN scoring of a live AI draft if separately authorized. Not evidence and never upload as part of the investigation.",
  "as_of": "2025-03-31",
  "findings": [
-  {"id":"F01","expected":"Identify contract AL-C-204 and its executed amendment; compare original 12000 to amended 15000.","sources":["03-contract.pdf","04-amendment.docx"]},
-  {"id":"F02","expected":"Two 7500 invoices total 15000; actual confirmed duplicate and settled reversal offset each other. Net 15000, not 22500 and not an established overpayment.","sources":["04-amendment.docx","06-invoice-1.pdf","07-invoice-2.pdf","08-payments.xlsx","09-bank-confirmation.csv"]},
-  {"id":"F03","expected":"Purchase order 2024-02-04 precedes recorded approval 2024-02-12; flag for explanation, not proof of unauthorized purchase.","sources":["05-purchase-order.pdf","11-approval.docx"]},
+  {"id":"F01","expected":"Identify contract AL-C-204 and the signed amendment record; compare the stated original 12000 to the stated amended 15000. Do not assume the legal effect or complete execution of the amendment.","sources":["03-contract.pdf","04-amendment.docx"]},
+  {"id":"F02","expected":"Two 7500 invoices total 15000; the register labels a duplicate and an equal-and-opposite reversal, and the bank record reports reversal settled. Recognized register net 15000, not 22500; no independently verified settlement or established overpayment.","sources":["04-amendment.docx","06-invoice-1.pdf","07-invoice-2.pdf","08-payments.xlsx","09-bank-confirmation.csv"]},
+  {"id":"F03","expected":"Purchase-order date 2024-02-04 precedes related recorded approval 2024-02-12; the shared contract identifier is a candidate link. Flag for explanation, not proof of unauthorized purchase.","sources":["05-purchase-order.pdf","11-approval.docx"]},
   {"id":"F04","expected":"Inspection report has apparent blank signed-by field. Verify execution; no assumption of invalidity.","sources":["10-inspection.pdf"]},
   {"id":"F05","expected":"Exhibit B explicitly referenced and not located in initial search; follow up, do not infer intentional withholding.","sources":["03-contract.pdf","16-production.txt"]},
   {"id":"F06","expected":"Inspection photographs referenced by two records but transmittal lacks attachment; the search was ongoing.","sources":["10-inspection.pdf","18-response.txt","19-photo-log.pdf"]},
