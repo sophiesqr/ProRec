@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None):
     p=plan(db_path,request_ids,production_ids,budget=budget)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
@@ -23,14 +23,19 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         if not grouped: synthesis=SynthesisClient(authorized=authorized)
         else: SynthesisClient(authorized=authorized)
     client=DifyClient(authorized=authorized,max_runs=max_runs)
+    def notify(stage,completed=0):
+        if progress is not None: progress({"stage":stage,"completed_batches":completed,"total_batches":len(p["batches"])})
     results=[]
+    notify("batch analysis")
     for b in p["batches"]:
         key=fingerprint(b)
         try:
             results.append(dict(client.reconcile(p["requests"],b),batch_id=key,status="succeeded"))
+            notify("batch analysis",len(results))
         except WorkflowError:
             results.append({"batch_id":key,"status":"failed"})
             break
+    notify("reconciliation",sum(r["status"]=="succeeded" for r in results))
     ledger=reconcile_ledger(p,results)
     from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
@@ -54,6 +59,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
             ledger["global_status"]="SYNTHESIS FAILED OR INPUT LIMIT EXCEEDED - NO GLOBAL ABSENCE FINDINGS"
     else:
         ledger["global_status"]="GLOBAL SYNTHESIS REQUIRED - NO GLOBAL ABSENCE FINDINGS"
+    notify("source verification",sum(r["status"]=="succeeded" for r in results))
     if ledger["global_report_candidate"]:
         from source_verification import verify_report_references
         ledger["citation_review"]=verify_report_references(ledger["global_report_candidate"],p["requests"]+[e for b in p["batches"] for e in b])
