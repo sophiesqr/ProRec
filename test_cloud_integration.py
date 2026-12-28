@@ -71,9 +71,8 @@ class CloudIntegration(unittest.TestCase):
                 other=other_headers["Set-Cookie"].split(";")[0]
                 self.assertEqual(call("/ai/inventory",args,cookie=other,token=token)[0],403)
                 model.assert_not_called()
-                post("/ai/execute",dict(args,operator_secret="bad",consent=True,approved_calls=1),202)
-                result=wait(lambda:json.loads(post("/ai/status",{"job_id":jid})),{"complete","failed"})
-                self.assertEqual(result["state"],"failed")
+                post("/ai/execute",dict(args,operator_secret="bad",consent=True,approved_calls=1),403)
+                self.assertEqual(json.loads(post("/ai/status",{"job_id":jid}))["state"],"idle")
                 model.assert_not_called()
                 post("/ai/execute",dict(args,operator_secret="x"*32,consent=True,approved_calls=1),202)
                 result=wait(lambda:json.loads(post("/ai/status",{"job_id":jid})),{"complete","failed"})
