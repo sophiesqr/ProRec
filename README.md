@@ -44,6 +44,7 @@ Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to ex
 - **Evidence discovery:** people and roles, dates, missing fields and attachments, references, contract term leads and other potentially relevant discrepancies. AI guidance calls for open-ended investigation beyond predefined rules.
 - **Two chronologies:** underlying events and public records request/production history, with source locators and uncertain dates retained.
 - **Visual analysis:** color-coded gap chart, dated visual timelines and shared-identifier relationship map. Links are candidate connections, not findings of causation.
+- **Clickable source inspection:** open cited PDF pages or extracted source units in the same authorized browser session. Highlight exact matching PDF text geometry; scanned pages can use on-demand OCR candidates when confidence and wording match. No highlight is inferred for a paraphrase. Original files are not modified.
 - **Evidence coverage and citations:** report missing or excluded files/pages and selected-evidence omissions; test explicit source-locator existence. A filterable evidence workbook separates detailed source summaries, request reconciliation, dates, people, relationships and original model drafts from the focused narrative; the JSON ledger retains complete supporting diagnostics.
 - **Optional statutory issue spotting:** Louisiana public records law screening and conditional timing calculations, requiring independent legal review. No automated legal determination.
 

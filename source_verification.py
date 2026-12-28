@@ -22,6 +22,21 @@ def verify_claims(claims,evidence):
     return results
 
 
+def expand_locator(raw):
+    """Expand explicit original page/line ranges; keep other canonical locators exact."""
+    import re
+    result=[]
+    for item in str(raw).split(";"):
+        item=item.strip().replace("`","")
+        m=re.fullmatch(r"(lines?|pages?)\s*:?\s*(\d+)(/part:\d+)?(?:\s*[-–—]\s*(?:(?:lines?|pages?)\s*:?\s*)?(\d+))?",item,re.I)
+        if not m:
+            if item:result.append(item)
+            continue
+        kind=m[1].casefold().rstrip("s");start=int(m[2]);last=int(m[4]) if m[4] else start
+        if not 0<start<=last or last-start>500:return []
+        result.extend(f"{kind}:{i}"+(m[3] or "") for i in range(start,last+1))
+    return result
+
 def reference_candidates(report,source_names=None):
     """Recognize canonical, natural, and inline-code line/page citations."""
     import re
@@ -42,7 +57,7 @@ def reference_candidates(report,source_names=None):
     for m in re.finditer(r"\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]",report):
         seen.append((m.start(),m.end()))
         source,locator=(v.strip().strip("`") for v in m.groups())
-        yield {"source_id":resolve(source),"locator":locator,"locators":[locator],"syntax":"canonical"}
+        yield {"source_id":resolve(source),"locator":locator,"locators":expand_locator(locator),"syntax":"canonical"}
     def entry(source,m):
         kind=m["kind"].casefold().rstrip("s");first=int(m["start"]);last=int(m["end"]) if m["end"] else first
         locs=[f"{kind}:{n}" for n in range(first,last+1)] if 0<first<=last and last-first<200 else []
@@ -81,10 +96,12 @@ def reference_candidates(report,source_names=None):
 def verify_report_references(report,evidence,source_names=None):
     """Verify cited original locators, not factual entailment or claim completeness."""
     index={(str(e.source_id),str(e.locator)) for e in evidence}
+    normalized_units={(sid,single[0]) for sid,loc in index for single in [expand_locator(loc)] if len(single)==1}
+    split_pages={(sid,loc.split("/part:",1)[0]) for sid,loc in normalized_units if loc.startswith("page:") and "/part:" in loc}
     refs=[]
     for candidate in reference_candidates(report,source_names):
         locators=candidate.pop("locators")
-        missing=[loc for loc in locators if (candidate["source_id"],loc) not in index]
+        missing=[loc for loc in locators if (candidate["source_id"],loc) not in index and (candidate["source_id"],loc) not in normalized_units and (candidate["source_id"],loc) not in split_pages]
         refs.append({**candidate,"status":"LOCATOR FOUND" if locators and not missing else "REVIEW REQUIRED","missing_locators":missing})
     return {"references":refs,"count":len(refs),"unresolved":sum(r["status"]!="LOCATOR FOUND" for r in refs),
             "status":"REVIEW REQUIRED" if not refs or any(r["status"]!="LOCATOR FOUND" for r in refs) else "LOCATORS FOUND",

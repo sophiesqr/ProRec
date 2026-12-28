@@ -86,7 +86,7 @@ class BrowserUI(unittest.TestCase):
             page.locator("#ai-job").select_option("SYN-JOB")
             page.locator("#ai-view").click()
             report=page.locator("#ai-report")
-            for expected in ("readable contract was produced","scanned.pdf","page:7","OCR failed","unindexed.pdf","pages unknown","Batch 1 | SYN-C | page:9 | REVIEW REQUIRED"):
+            for expected in ("readable contract was produced","scanned.pdf","page:7","OCR failed","unindexed.pdf","pages unknown","Batch 1 | SYN-C · page:9 | REVIEW REQUIRED"):
                 expect(report).to_contain_text(expected)
             for button in ("#ai-report-download","#ai-word","#ai-pdf"):expect(page.locator(button)).to_be_enabled()
             ledger["global_status"]="LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS"
@@ -115,9 +115,29 @@ class BrowserUI(unittest.TestCase):
             expect(report).to_contain_text("Group draft context coverage (excerpted)")
             expect(report).to_contain_text("Group 1 | 2 of 4 lines included; 2 omitted")
             expect(report).to_contain_text("cn-100 | CANDIDATES OMITTED | 0 of 8 exact candidate units selected")
-            expect(report).to_contain_text("SYN-I | page:6 → SYN-P | page:3 | pv-400 | hop 3")
+            expect(report).to_contain_text("SYN-I · page:6 → SYN-P · page:3 | pv-400 | hop 3")
             self.assertEqual(errors,[])
             browser.close()
+
+    def test_advanced_citation_opens_exact_source(self):
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/":route.fulfill(content_type="text/html; charset=utf-8",body=AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("test")))
+                elif path=="/ai/jobs":route.fulfill(json=[{"id":"SYN-JOB","files":1}])
+                elif path=="/ai/result":route.fulfill(json={"global_status":"Review","global_report_candidate":"Exact quoted source. [Source: SYN-A | Locator: line:2]","manifest":{"documents":[{"id":"SYN-A","path":"fictional.txt"}]}})
+                elif path=="/ai/source":
+                    self.assertEqual(route.request.post_data_json["source_id"],"SYN-A")
+                    self.assertEqual(route.request.post_data_json["locator"],"line:2")
+                    route.fulfill(json={"kind":"extracted_unit","text":"Exact quoted source.","quote_matches_extracted_text":True})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/")
+            page.locator("#ai-refresh").click();page.locator("#ai-job").select_option("SYN-JOB");page.locator("#ai-view").click()
+            page.get_by_role("button",name="fictional.txt · line:2",exact=True).click()
+            expect(page.locator("#prorec-source-dialog pre")).to_have_text("Exact quoted source.")
+            self.assertEqual(errors,[]);browser.close()
 
     def test_session_cleanup_requires_explicit_confirmation(self):
         with sync_playwright() as p:
@@ -199,6 +219,16 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#demo-gaps")).to_contain_text("Incomplete requested records")
             expect(page.locator("#demo-sources details")).to_have_count(8)
             expect(page.locator("#demo-details .relationship").first).to_be_visible()
+            page.get_by_role("button",name="02_maintenance_contract.txt · line:3",exact=True).first.click()
+            expect(page.locator("#prorec-source-dialog")).to_be_visible()
+            expect(page.locator("#prorec-source-dialog pre")).to_contain_text("Maximum compensation: $18,000.")
+            page.get_by_label("Exact text to highlight").fill("Maximum compensation: $18,000.")
+            page.get_by_role("button",name="Highlight exact text").click()
+            expect(page.locator("#prorec-source-dialog mark")).to_have_text("Maximum compensation: $18,000.")
+            page.get_by_label("Exact text to highlight").fill("fictional nonmatching phrase")
+            page.get_by_role("button",name="Highlight exact text").click()
+            expect(page.locator("#prorec-source-dialog mark")).to_have_count(0)
+            page.get_by_role("button",name="Close source").click()
             self.assertEqual(errors,[])
             browser.close()
 
@@ -223,7 +253,8 @@ class BrowserUI(unittest.TestCase):
                 elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":True,"within_batch_call_limit":True,"maximum_planned_workflow_calls":1})
                 elif path=="/ai/execute":executions.append(route.request.post_data_json);route.fulfill(status=202,json={"state":"running"})
                 elif path=="/ai/status":route.fulfill(json={"state":"complete"})
-                elif path=="/ai/result":route.fulfill(json={"global_report_candidate":"## Executive Summary\nSynthetic guided finding\n| Item | Status |\n|---|---|\n| CN-100 | Review |",
+                elif path=="/ai/source":route.fulfill(json={"kind":"extracted_unit","text":"Synthetic exact source text","quote_matches_extracted_text":True,"highlight_status":"Source available"})
+                elif path=="/ai/result":route.fulfill(json={"global_report_candidate":"## Executive Summary\nSynthetic guided finding [Source: SYN-P | Locator: line:1]\n| Item | Status |\n|---|---|\n| CN-100 | Review |",
                     "global_status":"SINGLE BATCH DRAFT","manifest":{"documents":[{"id":"SYN-P","path":"production.txt"}]},
                     "report_coverage":{"not_considered_files":0,"partial_or_flagged_files":0},
                     "production_gap_review":{"scope":"Fictional verification required","groups":[{"level":"missing","title":"Requested records not identified","items":[{"item":"3","requested":"Voucher","gap":"No voucher identified","question":"Verify original","citations":"SYN-P, line:1"}]}]},
@@ -260,6 +291,9 @@ class BrowserUI(unittest.TestCase):
             page.locator("#run").click()
             expect(page.locator("#report-card")).to_be_visible()
             expect(page.locator("#report")).to_contain_text("Synthetic guided finding")
+            page.locator("#report").get_by_role("button",name="production.txt · line:1").click()
+            expect(page.locator("#prorec-source-dialog pre")).to_have_text("Synthetic exact source text")
+            page.get_by_role("button",name="Close source").click()
             expect(page.locator("#gaps")).to_contain_text("Requested records not identified")
             expect(page.locator("#gaps")).to_contain_text("production.txt, line:1")
             page.locator("#details").get_by_text("Underlying events (1)",exact=True).click()

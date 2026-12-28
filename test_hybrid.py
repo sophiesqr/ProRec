@@ -389,6 +389,70 @@ class HybridTest(unittest.TestCase):
         self.assertIn("Source summary 0499",list(book["Substantive summaries"].values)[-1][-1])
         self.assertEqual(ledger["global_report_candidate"],draft)
         self.assertTrue(all(c.data_type=="s" for c in next(book["Original draft text"].iter_rows(min_row=2,max_row=2))))
+    def test_canonical_locator_range_and_split_page_are_verified(self):
+        from source_verification import verify_report_references
+        from dify_backend import Evidence
+        evidence=[Evidence("SYN-A","page:1","first"),Evidence("SYN-A","page:2/part:1","second part"),Evidence("SYN-A","page:3","third")]
+        result=verify_report_references("[Source: SYN-A | Locator: page:1–page:3]",evidence)
+        self.assertEqual(result["count"],1)
+        self.assertEqual(result["unresolved"],0)
+        result=verify_report_references("[Source: SYN-A | Locator: page:1–page:4]",evidence)
+        self.assertEqual(result["unresolved"],1)
+        self.assertEqual(result["references"][0]["missing_locators"],["page:4"])
+    def test_source_view_opens_exact_pdf_page_and_only_verified_highlight(self):
+        import hashlib,fitz
+        from source_view import inspect_source
+        import ingest
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);records=root/"records";records.mkdir();p=records/"fictional_contract.pdf"
+            with fitz.open() as doc:
+                doc.new_page().insert_text((72,72),"Fictional contract cover page. The requested amount is not shown here.")
+                doc.new_page().insert_text((72,72),"Maximum compensation: $18,000. Written approval required for additional work.")
+                doc.save(p)
+            before=hashlib.sha256(p.read_bytes()).hexdigest()
+            with ingest.connect(root/"index.sqlite") as db:
+                ingest.ingest(db,records,False,"eng")
+                sid=db.execute("SELECT id FROM documents WHERE path=?",(p.name,)).fetchone()[0]
+            hit=inspect_source(root/"index.sqlite",records,sid,"page:2","Maximum compensation: $18,000.")
+            self.assertEqual(hit["page"],2);self.assertEqual(hit["page_count"],2)
+            self.assertTrue(hit["quote_matches_extracted_text"]);self.assertGreater(hit["highlight_count"],0)
+            self.assertNotIn("text",hit)
+            absent=inspect_source(root/"index.sqlite",records,sid,"page:2","The agency definitely paid $18,000.")
+            self.assertEqual(absent["highlight_count"],0);self.assertFalse(absent["quote_matches_extracted_text"])
+            self.assertNotEqual(hit["image_base64"],absent["image_base64"])
+            self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),before)
+            with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,sid,"page:99")
+            with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,"../secret","page:2")
+    def test_ocr_source_highlight_requires_exact_visible_word_sequence(self):
+        import fitz
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        from source_view import mark_ocr_image
+        with fitz.open() as d:
+            d.new_page(width=400,height=200)
+            pix=d[0].get_pixmap()
+            ocr=SimpleNamespace(Output=SimpleNamespace(DICT="dict"),image_to_data=Mock(return_value={"text":["Fictional","voucher","approved"],"left":[10,70,125],"top":[20,20,20],"width":[55,50,70],"height":[18,18,18],"conf":["95","92","96"]}))
+            with patch.dict("sys.modules",{"pytesseract":ocr}):
+                image,n=mark_ocr_image(pix,"voucher approved")
+                self.assertEqual(n,2);self.assertTrue(image.startswith(b"\x89PNG"))
+                no_match,n=mark_ocr_image(pix,"voucher paid")
+                self.assertEqual(n,0);self.assertIsNone(no_match)
+                ocr.image_to_data.return_value["conf"][1]="20"
+                no_match,n=mark_ocr_image(pix,"voucher approved")
+                self.assertEqual(n,0)
+    def test_extracted_source_inspector_returns_exact_line(self):
+        import ingest
+        from source_view import inspect_source
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);records=root/"records";records.mkdir()
+            (records/"fictional.txt").write_text("Original line one\nRequested exact line two")
+            with ingest.connect(root/"index.sqlite") as db:
+                ingest.ingest(db,records,False,"eng")
+                sid=db.execute("SELECT id FROM documents").fetchone()[0]
+            r=inspect_source(root/"index.sqlite",records,sid,"line:2","exact line")
+            self.assertEqual(r["text"],"Requested exact line two")
+            self.assertTrue(r["quote_matches_extracted_text"])
+            self.assertEqual(r["kind"],"extracted_unit")
     def test_relationships_are_cross_document_candidates_not_causal_findings(self):
         from dify_backend import Evidence
         from evidence_relationships import relationships

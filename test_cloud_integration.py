@@ -132,6 +132,11 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(result["state"],"complete",result)
                 model.assert_called_once()
                 ledger=json.loads(post("/ai/result",{"job_id":jid}))
+                source_id=next(d["id"] for d in ledger["manifest"]["documents"] if d["path"]=="contract.txt")
+                viewed=json.loads(post("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:1","quote":"SYNTHETIC ONLY"}))
+                self.assertIn("SYNTHETIC ONLY",viewed["text"]);self.assertTrue(viewed["quote_matches_extracted_text"])
+                self.assertEqual(call("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:1"},cookie=cookie)[0],403)
+                post("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:999"},400)
                 self.assertIn("SYNTHETIC ONLY",ledger["global_report_candidate"])
                 if partial:
                     rows={r["file"]:r for r in ledger["report_coverage"]["documents"]}
