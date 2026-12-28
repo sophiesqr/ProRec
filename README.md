@@ -19,6 +19,8 @@ flowchart TD
  D --> F["Cross-reference requests against production evidence"]
  E --> F
  F --> G["Screen apparent partial coverage, no matches and unresolved dispositions"]
+ F --> L["Optional Louisiana Public Records Law compliance screening"]
+ L --> I
  F --> H["Flag inconsistencies, missing components and references to additional records"]
  G --> I["Prioritize investigative leads and draft supplemental requests"]
  H --> I
@@ -40,6 +42,10 @@ flowchart TD
 - **Reassess supplemental productions:** Compare cumulative snapshots where available; identify new evidence and unresolved requests without automatically closing them.
 
 These are rule-based screening capabilities, not definitive legal determinations. Request matching depends on recognizable request structure, identifiers and headings. No match is not proof of nonproduction; apparent gaps are not proof of withholding. Cumulative comparison requires categorized case snapshots. Original-source visual highlighting is not available.
+
+### Louisiana Public Records Law screening
+
+The optional Louisiana checklist screens custodian representations and related evidence against selected statutory elements under La. R.S. Title 44. It reports source-cited screening results, unresolved elements and suggested follow-up actions. Historical statutory versions, applicability, exemptions and legal conclusions require independent attorney verification. The checklist is not a determination of compliance or violation.
 
 ## Technology stack
 
