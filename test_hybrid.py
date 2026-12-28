@@ -410,6 +410,28 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(review["context_item_candidate_count"],1)
             self.assertEqual(review["request_item_candidate_count"],2)
             self.assertIn("derived Word list label",review["items"][1]["marker_origin"])
+    def test_procurement_chronology_preserves_earlier_approval_counterevidence(self):
+        from dify_backend import Evidence
+        from procurement_review import screen
+        order=Evidence("SYN-P","page:1","Purchase order PO-100\nPurchase order dated 2025-04-01\nContract CT-77")
+        later=Evidence("SYN-L","page:1","Procurement approval AP-100\nPurchase order PO-100\nApproved 2025-04-09\nContract CT-77")
+        earlier=Evidence("SYN-E","page:1","Procurement approval AP-090\nPurchase order PO-100\nApproved 2025-03-29\nContract CT-77")
+        finding=screen([order,later,earlier])["findings"][0]
+        self.assertEqual(finding["calendar_days"],8)
+        self.assertEqual(finding["link_basis"],"Exact purchase-order reference")
+        self.assertEqual(finding["earlier_or_same_day_approvals"],[{"record_id":"AP-090","date":"2025-03-29"}])
+        self.assertIn("earlier or same-day",finding["kind"])
+        self.assertTrue(any(r["source_id"]=="SYN-E" for r in finding["references"]))
+        with_draft=Evidence("SYN-X","page:1","Procurement approval AP-101 (draft)\nPurchase order PO-100\nApproved 2025-04-15")
+        self.assertFalse(screen([order,with_draft])["findings"])
+        other=Evidence("SYN-O","page:1","Purchase order PO-200\nPurchase order dated 2025-04-03\nContract CT-77")
+        linked_only=Evidence("SYN-Q","page:1","Procurement approval AP-200\nContract CT-77\nApproved 2025-04-20")
+        self.assertFalse(screen([order,other,linked_only])["findings"])
+        from ai_report_export import report_text
+        report=report_text({"global_report_candidate":"Fictional draft.","procurement_review":screen([order,later,earlier]),"manifest":{"documents":[]}})
+        self.assertIn("Counterevidence: AP-090 2025-03-29",report)
+        self.assertIn("[Source: SYN-E | Locator: page:1]",report)
+
     def test_financial_register_reversals_and_uncertain_duplicates(self):
         import json
         from dify_backend import Evidence

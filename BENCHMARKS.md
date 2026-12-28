@@ -75,3 +75,7 @@ The default was then simplified at user request: any usable searchable text is k
 ### Structured financial review
 
 The 22-file offline holdout now asserts a signed-row calculation for a fictional invoice: two positive entries totaling 15,000, an exact referenced reversal of -7,500, recognized net 7,500 and zero difference from the labeled invoice amount. The separate bank-confirmation file is not added to the register. Pending and unsupported rows are excluded and disclosed; duplicate transaction IDs suppress arithmetic. This is source-linked candidate arithmetic, not proof of payment, absence of overpayment or AI reasoning accuracy.
+
+### Explicit procurement chronology
+
+The 22-file fictional holdout checks that the dated purchase-order record precedes a related recorded approval by eight calendar days, linked only by the shared contract identifier. A separate regression includes a directly linked earlier approval and verifies that the report retains this counterevidence. Ambiguous multiple orders and draft approvals do not establish a timing lead. This does not establish whether procurement was authorized or lawful.

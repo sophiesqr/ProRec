@@ -106,6 +106,11 @@ def evidence_workbook(ledger):
     add_sheet("Financial review leads",["Lead","Invoice ID","Register","Sheet","Review summary","Positive entries","Negative entries","Net recognized entries","Labeled invoice","Difference","Reversal links","Qualification"],
         ([f["kind"],f["invoice_id"],names.get(f["source_id"],f["source_id"]),f["sheet"],f["summary"],f["amounts"].get("positive_entries"),f["amounts"].get("negative_entries"),f["amounts"].get("signed_register_total"),f["amounts"].get("labeled_invoice_amount"),f["amounts"].get("delta_register_total_minus_invoice"),f.get("matched_reversals"),financial.get("scope")] for f in financial.get("findings",[])),[45,20,36,22,85,18,18,22,20,20,30,85])
     add_sheet("Financial source references",["Invoice ID","Source file","Source ID","Exact locator","Source excerpt"],([f["invoice_id"],names.get(r["source_id"],r["source_id"]),r["source_id"],r["locator"],r["quote"]] for f in financial.get("findings",[]) for r in f["references"]),[22,40,30,25,95])
+    procurement=ledger.get("procurement_review") or {}
+    add_sheet("Procurement chronology",["Lead","Order ID","Contract ID","Order date","Related approval date","Calendar days","Link basis","Earlier approval candidates","Other later approvals","Qualification"],
+        ([f["kind"],f["order_id"],f["contract_id"],f["order_date"],f["approval_date"],f["calendar_days"],f["link_basis"],f["earlier_or_same_day_approvals"],f["other_later_approvals"],f["qualification"]] for f in procurement.get("findings",[])),[50,22,20,20,20,15,65,55,55,80])
+    add_sheet("Procurement source refs",["Order ID","Source file","Source ID","Locator","Exact excerpt"],
+        ([f["order_id"],names.get(r["source_id"],r["source_id"]),r["source_id"],r["locator"],r["quote"]] for f in procurement.get("findings",[]) for r in f["references"]),[25,45,30,25,95])
     add_sheet("Contract term leads",["Contract identifier","Kind","Date","Status","Source clause","Qualification","Follow-up","Related candidates"],
         ([f.get("contract_identifier"),f.get("kind"),f.get("date"),f.get("status"),f.get("clause"),f.get("qualification"),f.get("followup"),f.get("renewal_candidates")] for f in (ledger.get("temporal_obligations_screen") or {}).get("findings",[])),[25,25,15,40,70,55,65,70])
     revision=ledger.get("revision_review") or {}

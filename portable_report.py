@@ -26,7 +26,7 @@ def display_ledger(ledger):
     # Never embed unrelated raw batch drafts or private session IDs. Use the focused
     # report already intended for human reading, with supporting visible panels.
     fields=("manifest","global_status","status_consistency_review","production_gap_review","event_timelines",
-            "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review","financial_review",
+            "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review","financial_review","procurement_review",
             "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope","pdf_layout_review")
     view={k:ledger[k] for k in fields if k in ledger}
     raw=ledger.get("focused_display_draft") or ledger.get("qualified_display_draft") or ledger.get("batch_comparison_display") or ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("fallback_report") or ""
@@ -61,6 +61,8 @@ def display_ledger(ledger):
         r=view["evidence_relationships"];view["evidence_relationships"]=dict(r,groups=[dict(g,records=[dict(n,locators=n["locators"][:4]) for n in g["records"][:6]],requests=[]) for g in r.get("groups",[])[:25]])
     if "temporal_obligations_screen" in view:
         r=view["temporal_obligations_screen"];view["temporal_obligations_screen"]=dict(r,findings=[dict(x,renewal_candidates=[],automatic_renewal_language=[]) for x in r.get("findings",[])[:100]])
+    if "procurement_review" in view:
+        r=view["procurement_review"];view["procurement_review"]={"scope":r.get("scope",""),"findings":[dict(x,references=x.get("references",[])[:12]) for x in r.get("findings",[])[:25]]}
     if "financial_review" in view:
         r=view["financial_review"];view["financial_review"]={"scope":r.get("scope",""),"findings":[dict(x,references=x.get("references",[])[:12]) for x in r.get("findings",[])[:25]]}
     if "pdf_layout_review" in view:
@@ -87,6 +89,8 @@ def references(view):
         for item in group["items"]:
             for ref in reference_candidates(item.get("citations",""),names):
                 for loc in ref["locators"]:add(ref["source_id"],loc)
+    for finding in (view.get("procurement_review") or {}).get("findings",[]):
+        for ref in finding.get("references",[]):add(ref["source_id"],ref["locator"],str(ref.get("quote",""))[:500])
     for finding in (view.get("financial_review") or {}).get("findings",[]):
         for ref in finding.get("references",[]):add(ref["source_id"],ref["locator"],str(ref.get("quote",""))[:500])
     for key in ("underlying_events","records_investigation","dates_for_review"):

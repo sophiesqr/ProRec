@@ -122,6 +122,15 @@ def report_text(ledger):
             if row["amounts"]:lines.append("; ".join(labels.get(k,k)+": "+str(v) for k,v in row["amounts"].items())+".")
             lines.append("Sources: "+"; ".join(f"[Source: {ref['source_id']} | Locator: {ref['locator']}]" for ref in row["references"][:12]))
         if len(finance["findings"])>(15 if focused else 50):lines.append("Additional financial leads and every recognized reference are retained in the evidence workbook and ledger.")
+    procurement=ledger.get("procurement_review") or {}
+    if procurement.get("findings"):
+        lines.extend(["## Procurement chronology review leads",procurement["scope"]])
+        for row in procurement["findings"][:(15 if focused else 50)]:
+            lines.extend(["### "+row["kind"]+" | "+row["order_id"],
+                          f"Stated order date {row['order_date']}; related approval date {row['approval_date']} ({row['calendar_days']} calendar days later). {row['link_basis']}."])
+            if row["earlier_or_same_day_approvals"]:lines.append("Counterevidence: "+ "; ".join(a["record_id"]+" "+a["date"] for a in row["earlier_or_same_day_approvals"]))
+            lines.append(row["qualification"]);lines.append("Sources: "+"; ".join(f"[Source: {ref['source_id']} | Locator: {ref['locator']}]" for ref in row["references"][:12]))
+        if len(procurement["findings"])>(15 if focused else 50):lines.append("Additional procurement chronology leads retained in the evidence workbook and ledger.")
     from evidence_relationships import diagram_text
     lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:

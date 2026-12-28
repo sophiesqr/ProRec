@@ -117,6 +117,12 @@ def assess(root):
         assert any(r["source_id"]==ids[label] and r["date"]==day for r in date_rows["records_investigation"]),label
     assert sum(r["source_id"]==ids["08-payments.xlsx"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==4
     assert sum(r["source_id"]==ids["09-bank-confirmation.csv"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==2
+    from procurement_review import screen as screen_procurement
+    chronology=screen_procurement(evidence)
+    lead=next(f for f in chronology["findings"] if f["order_id"]=="AL-P-055")
+    assert lead["order_date"]=="2024-02-04" and lead["approval_date"]=="2024-02-12" and lead["calendar_days"]==8
+    assert "Shared contract identifier only" in lead["link_basis"]
+    assert not lead["earlier_or_same_day_approvals"]
     from financial_review import screen_finance
     money=screen_finance(evidence)
     offset=next(f for f in money["findings"] if f["invoice_id"]=="AL-I-072")
@@ -143,7 +149,7 @@ def assess(root):
         "production_units_planned":len(evidence),"extraction_seconds":round(ingestion,3),
         "date_mentions":{k:len(date_rows[k]) for k in ("underlying_events","records_investigation","dates_for_review")},
         "discovery_signals":len(signals["signals"]),"identifier_groups":len(links["groups"]),
-        "financial_leads":len(money["findings"]),"fictional_reversal_offset_net":offset["amounts"]["signed_register_total"],"fictional_reversal_invoice_difference":offset["amounts"]["delta_register_total_minus_invoice"],
+        "financial_leads":len(money["findings"]),"procurement_chronology_leads":len(chronology["findings"]),"fictional_reversal_offset_net":offset["amounts"]["signed_register_total"],"fictional_reversal_invoice_difference":offset["amounts"]["delta_register_total_minus_invoice"],
         "critical_model_findings_scored":0,"external_workflow_calls":0}
 
 def main():
