@@ -34,13 +34,8 @@ Targets are provisional and must be revised using measured baseline data. Upload
 ## Results
 NOT RUN. This protocol does not establish application performance.
 
-### Preliminary extraction microbenchmark — 2026-12-28
+### Verification correction
+Previously listed 10-page microbenchmark timings have no reproducible run log available for independent verification. Withdraw those numbers from performance claims until rerun.
 
-Executed in a separate Linux assistant sandbox, not Render, using a small standalone reproduction of the current OCR decision and cloud raster logic. One run per mode, 10 synthetic pages per workload; not the repository benchmark runner or full pipeline.
-
-| Workload | Comprehensive seconds | Screening seconds | OCR calls before/after | Expected IDs recovered |
-|---|---:|---:|---|---|
-| Digital with decorative images | 8.399 | 0.041 | 10/0 | 10/10 both |
-| 80% digital, 20% scanned | 9.124 | 1.833 | 10/2 | 10/10 both |
-
-Mixed workload speedup: 4.98x. This is a preliminary microbenchmark, not evidence of production throughput or full extraction accuracy. Image-only evidence on text-bearing pages was not tested. Formal release protocol remains NOT RUN.
+### Native PDF benchmark
+Run `python benchmark_hybrid.py --sizes 10 100 500 --repeats 3` or use the Native PDF scale benchmark GitHub Actions workflow. Each workload contains three native-text pages per unique synthetic PDF, including one request document. It verifies identifiers against their actual source page and measures ingestion, batch planning, retrieval and statutory issue spotting. Raw JSON measurements are printed in the workflow log. No live AI calls, browser upload, scanned-page OCR, report export, or Render hardware performance is measured. Linux peak RSS figures are separate self/child high-water marks, not combined process-tree memory and not isolated per repeat. Results pending.
