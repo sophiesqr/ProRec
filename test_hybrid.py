@@ -81,4 +81,13 @@ class HybridTest(unittest.TestCase):
         result=execute_groups(req,batches,results,authorized=True,max_group_runs=2,budget=1000,client_factory=factory)
         self.assertFalse(result["all_groups_reported"])
         self.assertIsNone(result["global_report_candidate"])
+    def test_global_index(self):
+        from dify_backend import Evidence
+        from global_evidence_index import build_index
+        req=[Evidence("SYN-R-1","page 1","Provide SYN-C-1 and SYN-I-1 and SYN-M-1")]
+        batches=[[Evidence("SYN-C-1","page 1","Contract SYN-C-1")],[Evidence("SYN-I-1","page 1","Invoice SYN-I-1 references SYN-C-1")]]
+        result=build_index(req,batches)
+        self.assertEqual(result["production_units_indexed"],2)
+        self.assertEqual(result["cross_batch_identifiers"][0]["identifier"],"syn-c-1")
+        self.assertEqual(result["requested_identifiers"][-1]["status"],"NO EXACT MATCH - REVIEW REQUIRED")
 if __name__=="__main__": unittest.main()
