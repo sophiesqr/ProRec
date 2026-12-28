@@ -129,6 +129,19 @@ class HybridTest(unittest.TestCase):
             for expected in ("NOT GLOBAL FINDINGS","SYN-A-1","END SYNTHETIC DRAFT","44:32"):
                 self.assertIn(expected,text)
         with self.assertRaises(ValueError):export({},"pdf")
+    def test_extraction_issues_block_strict_preflight(self):
+        from browser_preflight import preflight
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"synthetic.db"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.executemany("INSERT INTO documents VALUES(?,?,?,1)",[("SYN-R","request.txt","complete"),("SYN-P","production.pdf","complete")])
+                db.executemany("INSERT INTO units VALUES(?,?,?,?,?,?)",[(1,"SYN-R","page:1","Synthetic request","ok","native"),(2,"SYN-P","page:1","Synthetic contract","ok","native"),(3,"SYN-P","page:2","","error","error")])
+            preview=preflight(path,["SYN-R"],["SYN-P"])
+            self.assertFalse(preview["strict_extraction_preflight"])
+            self.assertEqual(preview["manifest"]["extraction_issues"][0]["locator"],"page:2")
+            self.assertEqual(preview["manifest"]["planned_units"],1)
+            self.assertEqual(preview["external_calls_made"],0)
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
