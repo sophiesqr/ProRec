@@ -410,6 +410,29 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(review["context_item_candidate_count"],1)
             self.assertEqual(review["request_item_candidate_count"],2)
             self.assertIn("derived Word list label",review["items"][1]["marker_origin"])
+    def test_repeated_content_leads_preserve_all_sources_and_ignore_short_boilerplate(self):
+        from dify_backend import Evidence
+        from repeated_evidence import screen
+        from ai_report_export import report_text
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"db.sqlite"
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER,sha256 TEXT)")
+                for sid,digest in [("SYN-A","a"*64),("SYN-B","a"*64),("SYN-C","b"*64),("SYN-R","a"*64)]:
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1,?)",(sid,sid+".pdf","complete",digest))
+            text="Fictional procurement configuration record for a fictional vehicle. "*4
+            prod=[Evidence("SYN-A","page:1",text),Evidence("SYN-B","page:2",text.replace(" ","  ")),Evidence("SYN-C","page:9",text),
+                  Evidence("SYN-A","page:2","short repeated footer"),Evidence("SYN-B","page:3","short repeated footer")]
+            manifest={"documents":[{"id":sid,"role":"request" if sid=="SYN-R" else "production"} for sid in ["SYN-A","SYN-B","SYN-C","SYN-R"]]}
+            result=screen(path,prod,manifest)
+            self.assertEqual(result["identical_file_groups"][0]["source_ids"],["SYN-A","SYN-B"])
+            self.assertEqual(result["text_group_count"],1)
+            self.assertEqual(result["repeated_text_groups"][0]["unit_count"],3)
+            self.assertEqual(len(prod),5)
+            report=report_text({"global_report_candidate":"Fictional draft.","repeated_evidence_review":result,"manifest":manifest})
+            self.assertIn("Repeated record-content leads",report)
+            self.assertIn("[Source: SYN-C | Locator: page:9]",report)
+
     def test_procurement_chronology_preserves_earlier_approval_counterevidence(self):
         from dify_backend import Evidence
         from procurement_review import screen

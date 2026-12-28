@@ -147,6 +147,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger["financial_review"]=screen_finance([e for b in original_batches for e in b])
     from procurement_review import screen as screen_procurement
     ledger["procurement_review"]=screen_procurement([e for b in original_batches for e in b])
+    from repeated_evidence import screen as screen_repeated
+    ledger["repeated_evidence_review"]=screen_repeated(db_path,[e for b in original_batches for e in b],ledger["manifest"])
     from temporal_obligations import screen_temporal_obligations
     ledger["temporal_obligations_screen"]=screen_temporal_obligations(p["requests"],[e for b in original_batches for e in b])
     from louisiana_compliance import screen

@@ -131,6 +131,15 @@ def report_text(ledger):
             if row["earlier_or_same_day_approvals"]:lines.append("Counterevidence: "+ "; ".join(a["record_id"]+" "+a["date"] for a in row["earlier_or_same_day_approvals"]))
             lines.append(row["qualification"]);lines.append("Sources: "+"; ".join(f"[Source: {ref['source_id']} | Locator: {ref['locator']}]" for ref in row["references"][:12]))
         if len(procurement["findings"])>(15 if focused else 50):lines.append("Additional procurement chronology leads retained in the evidence workbook and ledger.")
+    repeated=ledger.get("repeated_evidence_review") or {}
+    if repeated.get("file_group_count") or repeated.get("text_group_count"):
+        lines.extend(["## Repeated record-content leads",repeated["scope"],
+                      f"{repeated['file_group_count']} identical-file groups; {repeated['text_group_count']} repeated extracted-text groups."])
+        for row in repeated.get("identical_file_groups",[])[:10]:
+            lines.append("Identical file bytes: "+", ".join(row["source_ids"][:12]))
+        for row in repeated.get("repeated_text_groups",[])[:10]:
+            lines.append(f"Repeated extracted text ({row['unit_count']} locators): "+"; ".join(f"[Source: {r['source_id']} | Locator: {r['locator']}]" for r in row["records"][:8]))
+        if repeated["file_group_count"]>10 or repeated["text_group_count"]>10:lines.append("Additional repeated content locations retained in the evidence workbook and ledger.")
     from evidence_relationships import diagram_text
     lines.extend(diagram_text(ledger.get("evidence_relationships") or {},limit=10 if focused else 25))
     if consistency:
