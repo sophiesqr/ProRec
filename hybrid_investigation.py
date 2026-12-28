@@ -4,8 +4,8 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False):
-    p=plan(db_path,request_ids,production_ids,budget=budget)
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None):
+    p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
     from pathlib import Path
@@ -39,10 +39,10 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger=reconcile_ledger(p,results)
     from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
-    if len(p["batches"])==1 and ledger["strict_extraction_coverage_gate"]:
+    if len(p["batches"])==1 and ledger["all_planned_batches_reported"]:
         ledger["global_report_candidate"]=results[0]["report"]
         ledger["global_status"]="SINGLE BATCH DRAFT - SOURCE AND FACTUAL REVIEW REQUIRED"
-    elif grouped and ledger["strict_extraction_coverage_gate"]:
+    elif grouped and ledger["all_planned_batches_reported"]:
         from hierarchical_execution import execute_groups
         try:
             ledger["group_execution"]=execute_groups(p["requests"],p["batches"],results,authorized=authorized,max_group_runs=max_group_runs)
@@ -54,7 +54,7 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
                 ledger["global_status"]="GROUPS REVIEWED - EXHAUSTIVE GLOBAL SYNTHESIS NOT ESTABLISHED"
         except (ValueError,WorkflowError):
             ledger["global_status"]="GROUP EXECUTION BLOCKED - NO GLOBAL ABSENCE FINDINGS"
-    elif synthesis is not None and ledger["strict_extraction_coverage_gate"]:
+    elif synthesis is not None and ledger["all_planned_batches_reported"]:
         try:
             result=synthesis.synthesize(p["requests"],[e for b in p["batches"] for e in b],ledger)
             ledger["global_report_candidate"]=result["report"]
@@ -64,6 +64,14 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
             ledger["global_status"]="SYNTHESIS FAILED OR INPUT LIMIT EXCEEDED - NO GLOBAL ABSENCE FINDINGS"
     else:
         ledger["global_status"]="GLOBAL SYNTHESIS REQUIRED - NO GLOBAL ABSENCE FINDINGS"
+    if ledger["global_report_candidate"] and not ledger["strict_extraction_coverage_gate"]:
+        ledger["global_status"]="AVAILABLE-EVIDENCE DRAFT - EXTRACTION INCOMPLETE; NO EXHAUSTIVE CONCLUSIONS"
+    if not ledger["global_report_candidate"] and not (ledger.get("limited_cross_group_draft") or {}).get("report"):
+        parts=[f"## Batch {i} — batch-local draft only\n"+b["report"] for i,b in enumerate(ledger["batches"],1) if b["status"]=="reported"]
+        ledger["fallback_report"]="\n\n".join(parts) if parts else "No AI batch completed. Review the coverage appendix and extraction findings; no AI reconciliation conclusions are available."
+        ledger["global_status"]="BATCH-LOCAL DRAFTS ONLY - NO CONSOLIDATED FINDINGS" if parts else "NO SUCCESSFUL AI BATCH - COVERAGE ONLY"
+    from report_coverage import build_coverage
+    ledger["report_coverage"]=build_coverage(ledger)
     notify("source verification",sum(r["status"]=="succeeded" for r in results))
     if ledger["global_report_candidate"]:
         from source_verification import verify_report_references
