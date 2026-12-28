@@ -1,0 +1,5 @@
+SYNTHETIC TEST ONLY. Fictional Alder Lantern Records Bureau.
+Public records request dated December 1, 2026:
+1. Provide executed contract CN-100 between the Bureau and fictional vendor Violet Compass Works.
+2. Provide invoice INV-300 under contract CN-100.
+3. Provide payment voucher PV-400 and proof of payment for invoice INV-300.

@@ -1,0 +1,4 @@
+SYNTHETIC TEST ONLY. Fictional Violet Compass Works.
+Invoice INV-300, dated December 5, 2026, references executed contract CN-100.
+Invoice amount: $1,350.00 fictional test dollars.
+This invoice is not a receipt or proof of payment.

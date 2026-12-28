@@ -62,8 +62,10 @@ Open the live application, acknowledge the experimental-use notice, upload a sma
 
 ## Evaluation and limitations
 
-Development uses synthetic records and controlled benchmarks. The hosted alpha accepts public, non-sensitive records; never upload confidential, privileged, sealed or sensitive personal information. OCR and unfamiliar layouts can cause missed findings. Extraction failures may stop an investigation. Large-production capacity and performance are not yet validated. The hosted service uses temporary workspaces and allows one active analysis at a time.
+Development uses synthetic records and controlled benchmarks. The hosted alpha accepts public, non-sensitive records; never upload confidential, privileged, sealed or sensitive personal information. OCR and unfamiliar layouts can cause missed findings. The hybrid development branch can continue with usable extracted evidence and a separate coverage appendix even if extraction is incomplete; the deployed application may not yet include these changes. The 500-document native-text synthetic benchmark succeeded, but realistic large-production AI accuracy and hosted performance remain unverified. The hosted service uses temporary workspaces and allows one active analysis at a time.
 
 ProRec does not certify request fulfillment, legal compliance, bank settlement or wrongdoing. It is not legal advice. Independent human verification is required.
+
+For a controlled deployment and synthetic test, see [Release test checklist](RELEASE_TEST.md) and [hybrid validation history](HYBRID_VALIDATION.md).
 
 No open-source license has been selected.
