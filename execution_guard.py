@@ -7,7 +7,7 @@ class ExecutionGuard:
             raise ValueError("Invalid process workflow allowance")
         self.remaining=limit
         self.lock=threading.Lock()
-    def reserve(self, secret, calls, consent):
+    def check(self, secret, calls, consent):
         expected=os.environ.get("PROREC_OPERATOR_SECRET","")
         if len(expected)<32 or not isinstance(secret,str) or not hmac.compare_digest(secret.encode(),expected.encode()):
             raise ValueError("Operator authorization required")
@@ -15,6 +15,11 @@ class ExecutionGuard:
             raise ValueError("Explicit external processing consent required")
         if type(calls) is not int or not 1<=calls<=30:
             raise ValueError("Invalid workflow reservation")
+        with self.lock:
+            if calls>self.remaining:
+                raise ValueError("Process workflow allowance exhausted")
+    def reserve(self, secret, calls, consent):
+        self.check(secret,calls,consent)
         with self.lock:
             if calls>self.remaining:
                 raise ValueError("Process workflow allowance exhausted")
