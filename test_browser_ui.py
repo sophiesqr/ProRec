@@ -19,7 +19,7 @@ class BrowserUI(unittest.TestCase):
                     route.fulfill(json=[{"id":"SYN-JOB-A","files":2},{"id":"SYN-JOB-B","files":2}])
                 elif path=="/ai/inventory":
                     job=route.request.post_data_json["job_id"]
-                    route.fulfill(json=[{"id":job+"-R","path":"synthetic-request.txt","status":"complete","eligible_units":1},{"id":job+"-P","path":"synthetic-production.txt","status":"complete","eligible_units":1}])
+                    route.fulfill(json=[{"id":job+"-R","path":"synthetic-request.txt","status":"complete","eligible_units":1,"suggested_role":"request"},{"id":job+"-P","path":"synthetic-production.txt","status":"complete","eligible_units":1,"suggested_role":"production"}])
                 elif path=="/ai/preflight":
                     pending.append(route)
                 else:
@@ -32,6 +32,8 @@ class BrowserUI(unittest.TestCase):
             page.locator("#ai-load").click()
             roles=page.locator("#ai-docs select")
             expect(roles).to_have_count(2)
+            expect(roles.nth(0)).to_have_value("request")
+            expect(roles.nth(1)).to_have_value("production")
             roles.nth(0).select_option("request")
             roles.nth(1).select_option("production")
             page.locator("#ai-plan").click()
@@ -136,7 +138,11 @@ class BrowserUI(unittest.TestCase):
             page.on("pageerror",lambda e:self.fail(str(e)))
             def reply(route):
                 path=route.request.url.split("test.invalid")[-1]
-                if path=="/":route.fulfill(content_type="text/html; charset=utf-8",body=cloud_ui(prorec.base.upload_page("synthetic-token")))
+                if path=="/":
+                    html=cloud_ui(prorec.base.upload_page("synthetic-token"))
+                    extra=AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token"))
+                    html=html.replace("</body>",extra+"</body>") if "</body>" in html else html+extra
+                    route.fulfill(content_type="text/html; charset=utf-8",body=html)
                 elif path=="/new":counts["new"]+=1;route.fulfill(json={"id":"SYN-JOB"})
                 elif path.startswith("/upload/"):counts["upload"]+=1;route.fulfill(json={"ok":True})
                 elif path.startswith("/categories/"):counts["categories"]+=1;route.fulfill(json={"ok":True})
@@ -158,8 +164,14 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#start")).to_have_text("Retry analysis")
             expect(page.locator("#error")).to_contain_text("no re-upload is needed")
             expect(page.locator("#files")).to_be_disabled()
+            expect(page.locator("#ai-secret")).to_be_enabled()
+            expect(page.locator("#ai-consent")).to_be_enabled()
             self.assertEqual(counts,{"new":1,"upload":2,"start":1,"discard":0,"categories":1})
             page.locator("#start").click()
             expect(page.locator("#preview")).to_contain_text("Synthetic report")
+            expect(page.locator("#ai-secret")).to_be_enabled()
+            page.locator("#ai-secret").fill("synthetic-only-operator-token")
+            expect(page.locator("#ai-secret")).to_have_value("synthetic-only-operator-token")
+            expect(page.locator("#ai-consent")).to_be_enabled()
             self.assertEqual(counts,{"new":1,"upload":2,"start":2,"discard":0,"categories":1})
             browser.close()

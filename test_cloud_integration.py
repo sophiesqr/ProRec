@@ -100,6 +100,7 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(json.loads(post("/ai/jobs",{}))[0]["id"],jid)
                 inventory=json.loads(post("/ai/inventory",{"job_id":jid}))
                 self.assertEqual(len(inventory),4 if partial else 2)
+                self.assertTrue(all(d["suggested_role"]==("request" if d["path"]=="request.txt" else "production") for d in inventory))
                 req=[d["id"] for d in inventory if d["path"].endswith("request.txt")]
                 prod=[d["id"] for d in inventory if not d["path"].endswith("request.txt")]
                 args={"job_id":jid,"request_ids":req,"production_ids":prod}
