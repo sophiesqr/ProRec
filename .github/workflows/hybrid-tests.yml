@@ -14,3 +14,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v test_hybrid test_cloud_integration
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest -v test_browser_ui
