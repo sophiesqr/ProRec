@@ -1,7 +1,7 @@
 """Evidence-linked underlying-event and records-investigation date timelines.
 Dates are source statements or mentions, never silently promoted to verified events.
 """
-import re
+import json,re
 from collections import defaultdict
 from datetime import date,datetime
 
@@ -52,6 +52,27 @@ def parse_mentioned_date(raw):
 def near_patterns(context,patterns):
     return next((label for label,pat in patterns if re.search(pat,context,re.I)),None)
 
+def table_transaction_event(e,date_text):
+    """Only explicit transaction labels in a structured source row.
+    A register entry is not proof that funds settled or an invoice was paid.
+    Rows with multiple date cells still need review because the date role is unclear.
+    """
+    if not (e.locator.startswith("sheet:") and "/row:" in e.locator or e.locator.startswith("row:")):
+        return None
+    try:cells=json.loads(e.text)
+    except (TypeError,ValueError):return None
+    if not isinstance(cells,list) or sum(len(list(DATE_PATTERN.finditer(str(v)))) for v in cells)!=1:
+        return None
+    if not any(str(v).strip()==date_text for v in cells):return None
+    labels=[str(v).strip().casefold() for v in cells]
+    kinds={
+        "Payment-register entry (stated; settlement unverified)":r"payment|disbursement|payment issued|payment recorded|duplicate disbursement|duplicate payment",
+        "Reversal or credit entry (stated; settlement unverified)":r"reversal(?: of [a-z0-9-]+)?|reversal settled|credit(?: memo)?|refund|void",
+        "Debit entry (stated; purpose unverified)":r"debit",
+    }
+    candidates={kind for kind,pat in kinds.items() if any(re.fullmatch(pat,label) for label in labels)}
+    return next(iter(candidates)) if len(candidates)==1 else None
+
 def timelines(requests,production,manifest):
     roles={d["id"]:d["role"] for d in manifest.get("documents",[])}
     result={"underlying_events":[],"records_investigation":[],"dates_for_review":[]}
@@ -75,7 +96,7 @@ def timelines(requests,production,manifest):
             right=min(b,m.end()+65,(m.end()+later.start())//2 if later else b)
             local=e.text[left:right]
             process=near_patterns(local,PROCESS)
-            underlying=near_patterns(local,EVENTS)
+            underlying=table_transaction_event(e,m.group()) or near_patterns(local,EVENTS)
             # A request's date range is scope, not evidence that an event occurred.
             if role=="request" and SCOPE.search(local) and not process:
                 timeline="dates_for_review";label="Requested scope date; not an event"

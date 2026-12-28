@@ -312,6 +312,21 @@ class HybridTest(unittest.TestCase):
         tabletext=" ".join(c.text for table in report.tables for row in table.rows for c in row.cells)
         for expected in ("2026-11-30","2026-12-09","Jane Smith","blank signature field","05/06/2026"):
             self.assertIn(expected,tabletext)
+    def test_structured_transaction_date_candidates(self):
+        from dify_backend import Evidence
+        from event_timelines import timelines
+        entries=[
+            Evidence("SYN-P","sheet:Ledger/row:2",'["V-1", "2025-03-01", "Payment"]'),
+            Evidence("SYN-P","sheet:Ledger/row:3",'["V-2", "2025-03-02", "Reversal of V-1"]'),
+            Evidence("SYN-P","row:4",'["2025-03-01", "2025-03-04", "Payment"]'),
+            Evidence("SYN-P","row:5",'["2025-03-05", "Payment plan"]'),
+            Evidence("SYN-P","row:6",'["2025-03-06", "Debit", "Reversal"]'),
+        ]
+        result=timelines([],entries,{})
+        self.assertEqual(len(result["underlying_events"]),2)
+        self.assertEqual(len(result["dates_for_review"]),4)
+        self.assertTrue(all("settlement unverified" in row["event"] for row in result["underlying_events"]))
+
     def test_inline_code_citations_and_related_context_status_audit(self):
         from dify_backend import Evidence
         from source_verification import verify_report_references

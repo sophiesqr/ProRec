@@ -115,6 +115,8 @@ def assess(root):
     assert any(r["date_text"]=="04/05/2024" and r["date"] is None for r in date_rows["dates_for_review"])
     for label,day in [("01-request.txt","2025-03-01"),("02-acknowledgment.txt","2025-03-03"),("16-production.txt","2025-03-14"),("17-follow-up.txt","2025-03-18"),("18-response.txt","2025-03-21")]:
         assert any(r["source_id"]==ids[label] and r["date"]==day for r in date_rows["records_investigation"]),label
+    assert sum(r["source_id"]==ids["08-payments.xlsx"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==4
+    assert sum(r["source_id"]==ids["09-bank-confirmation.csv"] and "entry (stated" in r["event"] for r in date_rows["underlying_events"])==2
     signals=discover(evidence)
     for label,kind in [("10-inspection.pdf","blank signature field"),("12-score-sheet.pdf","redaction reference"),("14-renewal-draft.docx","blank signature field"),("19-photo-log.pdf","related record reference")]:
         assert any(r["source_id"]==ids[label] and r["kind"]==kind for r in signals["signals"]),(label,kind)
