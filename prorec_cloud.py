@@ -320,7 +320,8 @@ class Gateway(BaseHTTPRequestHandler):
                             try:
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"))
+                                    approved_calls=payload.get("approved_calls"),
+                                    progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
                                 job["ai_status"]={"state":"failed","message":"Analysis blocked or failed; remote outcome may be unknown. No automatic retry."}
