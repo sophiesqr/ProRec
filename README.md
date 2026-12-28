@@ -12,25 +12,34 @@ ProRec is a Python-based document intelligence and evidence reconciliation proto
 
 ```mermaid
 flowchart TD
- A["Public records upload"] --> B["File validation and identification"]
- B --> C{"Extraction route"}
- C --> D["Native text and structured data"]
- C --> E["PDF image OCR · Tesseract"]
- D --> F["SQLite evidence index"]
+ A["Upload requests, productions and correspondence"] --> B["Validate files, extract text and OCR scanned PDFs"]
+ B --> C["Classify records, label contents and index source evidence"]
+ C --> D["Analyze request items, scope and date ranges"]
+ C --> E["Inventory produced records and agency correspondence"]
+ D --> F["Cross-reference requests against production evidence"]
  E --> F
- F --> G["Document intelligence"]
- G --> H["Cross-record reconciliation"]
- H --> I["Source-linked findings and reports"]
- I --> J["Human verification"]
+ F --> G["Screen apparent partial coverage, no matches and unresolved dispositions"]
+ F --> H["Flag inconsistencies, missing components and references to additional records"]
+ G --> I["Prioritize investigative leads and draft supplemental requests"]
+ H --> I
+ I --> J["Draft source-cited investigative report and flag human review"]
+ J --> K["Compare supplemental productions in cumulative case snapshots"]
+ K -.-> A
 ```
 
-## Engineering capabilities
+## Investigative capabilities
 
-- Mixed-format ingestion: PDF, DOCX, XLSX, CSV, EML and TXT.
-- Native text extraction and OCR for scanned PDF pages.
-- Evidence indexing, source quotations and document-level traceability.
-- Entity and date extraction, request screening and discrepancy review.
-- Investigation reports and review workflows.
+- **Upload requests, productions & correspondence:** Original and supplemental requests, produced records, agency responses and related correspondence.
+- **Validate, extract & OCR:** Validate files; extract native text and structured data; OCR scanned PDFs; flag extraction failures.
+- **Classify records & label contents:** Identify document type, headings, key contents, parties, dates and reference identifiers; index source evidence.
+- **Analyze request scope & production coverage:** Identify request items, requested date ranges and record categories; inventory potentially responsive records and agency statements.
+- **Cross-reference requests against productions:** Screen each request for related records, apparent partial coverage, no responsive record identified, and unresolved dispositions.
+- **Identify gaps, inconsistencies & potential missing records:** Flag missing pages or execution details, earlier versions, conflicting dates or amounts, and references suggesting additional records may exist.
+- **Recommend supplemental requests:** Group investigative leads, prioritize follow-ups and draft proposed request language with supporting citations.
+- **Verify evidence & draft investigative report:** Compile executive summary, inventory, request-by-request assessment, discrepancies, follow-ups, source citations and limitations for human review.
+- **Reassess supplemental productions:** Compare cumulative snapshots where available; identify new evidence and unresolved requests without automatically closing them.
+
+These are rule-based screening capabilities, not definitive legal determinations. Request matching depends on recognizable request structure, identifiers and headings. No match is not proof of nonproduction; apparent gaps are not proof of withholding. Cumulative comparison requires categorized case snapshots. Original-source visual highlighting is not available.
 
 ## Technology stack
 
