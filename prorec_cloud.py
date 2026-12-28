@@ -351,6 +351,10 @@ class Gateway(BaseHTTPRequestHandler):
                     if path=="/ai/execute":
                         if job.get("ai_status",{}).get("state") in ("running","complete"):
                             return inner.js(409,{"error":"AI investigation already started"})
+                        try:
+                            ai_guard.check(payload.get("operator_secret"),payload.get("approved_calls"),payload.get("consent"))
+                        except ValueError:
+                            return inner.js(403,{"error":"Operator authorization, explicit consent and available workflow allowance required"})
                         from guarded_investigation import execute
                         if not analysis_slot.acquire(blocking=False):
                             return inner.js(409,{"error":"Another analysis or export is running"})
