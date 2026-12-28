@@ -95,6 +95,7 @@ class CloudWorkspace(prorec.base.Workspace):
         if old not in code:
             raise RuntimeError("Cloud OCR raster configuration needs review.")
         code = code.replace(old, new)
+        code = code.replace("yield loc,'error','error',str(e)[:1000]", "print(f'OCR/extraction failure {loc}: {type(e).__name__}: {str(e)[:500]}', file=sys.stderr, flush=True); yield loc,'error','error',str(e)[:1000]")
         compile(code, str(engine), "exec")
         engine.write_text(code, encoding="utf-8")
 
@@ -132,6 +133,13 @@ class CloudWorkspace(prorec.base.Workspace):
                 try:
                     with sqlite3.connect(job["db"].resolve().as_uri()+"?mode=ro", uri=True, timeout=1) as db:
                         rows = db.execute("SELECT path,status,error FROM documents WHERE present=1 AND status NOT IN ('complete','review') ORDER BY path LIMIT 20").fetchall()
+                    log = job["folder"] / "ingestion.log"
+                    if log.is_file():
+                        with log.open("rb") as f:
+                            f.seek(max(0, log.stat().st_size - 16000))
+                            details = [line for line in f.read().decode("utf-8", errors="replace").splitlines() if line.startswith("OCR/extraction failure ")]
+                        if details:
+                            result["message"] += " | Page diagnostics: " + "; ".join(details[-10:])
                     if rows:
                         result["message"] += " | Extraction failures: " + "; ".join(
                             f"{name} ({state}): {error or 'No error detail recorded'}" for name,state,error in rows
@@ -316,6 +324,7 @@ if __name__ == "__main__":
 
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Gateway)
 
+    print("Tesseract executable:", shutil.which("tesseract") or "NOT INSTALLED", flush=True)
     print(
         f"ProRec Cloud Public Alpha running on port {PORT}",
         flush=True
