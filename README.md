@@ -19,7 +19,7 @@ flowchart TD
  D --> F["Cross-reference requests against production evidence"]
  E --> F
  F --> G["Screen apparent partial coverage, no matches and unresolved dispositions"]
- F --> L["Optional Louisiana Public Records Law compliance screening"]
+ F --> L["Analyze whether the custodian complied with Louisiana public records statutes"]
  L --> I
  F --> H["Flag inconsistencies, missing components and references to additional records"]
  G --> I["Prioritize investigative leads and draft supplemental requests"]
@@ -45,7 +45,7 @@ These are rule-based screening capabilities, not definitive legal determinations
 
 ### Louisiana Public Records Law screening
 
-The optional Louisiana checklist screens custodian representations and related evidence against selected statutory elements under La. R.S. Title 44. It reports source-cited screening results, unresolved elements and suggested follow-up actions. Historical statutory versions, applicability, exemptions and legal conclusions require independent attorney verification. The checklist is not a determination of compliance or violation.
+Analyze whether the custodian complied with Louisiana public records statutes. Results are preliminary and require independent legal verification.
 
 ## Technology stack
 
