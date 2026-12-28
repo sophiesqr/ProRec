@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import threading
 import subprocess
+import sqlite3
 import sys
 
 from pathlib import Path
@@ -122,6 +123,22 @@ class CloudWorkspace(prorec.base.Workspace):
             return super().run(jid)
         finally:
             analysis_slot.release()
+
+    def status(self, jid):
+        result = super().status(jid)
+        if result.get("state") == "failed":
+            job = self.get(jid)
+            if job["db"].is_file():
+                try:
+                    with sqlite3.connect(job["db"].resolve().as_uri()+"?mode=ro", uri=True, timeout=1) as db:
+                        rows = db.execute("SELECT path,status,error FROM documents WHERE present=1 AND status NOT IN ('complete','review') ORDER BY path LIMIT 20").fetchall()
+                    if rows:
+                        result["message"] += " | Extraction failures: " + "; ".join(
+                            f"{name} ({state}): {error or 'No error detail recorded'}" for name,state,error in rows
+                        )
+                except sqlite3.Error:
+                    pass
+        return result
 
     def upload(self, jid, name, length, stream):
         with self.lock:
