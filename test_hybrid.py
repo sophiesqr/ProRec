@@ -142,6 +142,32 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(preview["manifest"]["extraction_issues"][0]["locator"],"page:2")
             self.assertEqual(preview["manifest"]["planned_units"],1)
             self.assertEqual(preview["external_calls_made"],0)
+    def test_partial_extraction_still_reports(self):
+        from browser_preflight import preflight
+        from guarded_investigation import execute
+        from execution_guard import ExecutionGuard
+        from ai_report_export import report_text
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"synthetic.db"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.executemany("INSERT INTO documents VALUES(?,?,?,1)",[("SYN-R","request.txt","complete"),("SYN-P","partial.pdf","partial"),("SYN-F","failed.pdf","failed")])
+                db.executemany("INSERT INTO units VALUES(?,?,?,?,?,?)",[(1,"SYN-R","page:1","Synthetic request","ok","native"),(2,"SYN-P","page:1","Synthetic contract","review","ocr"),(3,"SYN-P","page:2","","error","error")])
+            names=["request.txt","partial.pdf","failed.pdf","unindexed.pdf"]
+            preview=preflight(path,["SYN-R"],["SYN-P","SYN-F"],uploaded_names=names)
+            self.assertFalse(preview["strict_extraction_preflight"])
+            self.assertTrue(preview["usable_evidence_preflight"])
+            with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"reconcile",return_value={"report":"Synthetic contract finding."}) as model:
+                ledger=execute(path,["SYN-R"],["SYN-P","SYN-F"],Path(tmp)/"ledger.json",guard=ExecutionGuard(1),secret="x"*32,consent=True,approved_calls=1,uploaded_names=names)
+                model.assert_called_once()
+            self.assertEqual(ledger["global_report_candidate"],"Synthetic contract finding.")
+            self.assertIn("EXTRACTION INCOMPLETE",ledger["global_status"])
+            self.assertEqual(ledger["report_coverage"]["not_considered_files"],2)
+            rows={r["file"]:r for r in ledger["report_coverage"]["documents"]}
+            self.assertEqual(rows["partial.pdf"]["excluded_or_unprocessed_locators"],["page:2"])
+            self.assertTrue(rows["partial.pdf"]["review_flags"][0]["text_in_completed_batch"])
+            for item in ("Synthetic contract finding.","partial.pdf","page:2","failed.pdf","unindexed.pdf"):
+                self.assertIn(item,report_text(ledger))
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
