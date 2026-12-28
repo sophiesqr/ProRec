@@ -16,3 +16,10 @@ Two earlier synthesis attempts failed structural validation. Inspection of the s
 The successful synthesis used simulated batch findings and two original synthetic record excerpts, not actual upstream batch executions. Manual review confirmed record presence, cross-batch reconciliation, matching amounts, no unsupported payment or legal conclusions, source identifiers, and required report structure. The Fully Produced label is qualified by supplied-excerpt scope; original document completeness remains unverified. No independent automated citation check was run on this report.
 
 These are small smoke tests, not scalability benchmarks or general accuracy estimates. Full pipeline execution, large-input synthesis, data retention review, spending controls, browser integration, and export reliability remain unverified.
+
+## Partial batch recovery and citation scope (2026-12-28)
+
+- A completed Dify batch with an invalid report is not retried; later independently authorized batches may proceed. Transport failures or uncertain remote outcomes still stop execution without retry.
+- The report coverage appendix identifies each failed or unattempted batch's source locators and reasons. Batch-local findings and citation reviews remain scoped to the actual request and production evidence sent to that batch; a reference to another batch's source is not marked verified.
+- Local test suite: 17 unit and loopback HTTP tests passed using synthetic inputs and mocked Dify. The UI JavaScript passed syntax checking. Chromium regression added; local browser executable unavailable, so browser CI remains a release gate.
+- No live Dify calls or Render deployment. Next: add genuine mixed/failed-scan upload and parsed-export regression through the HTTP server, then verify browser CI, refine oversized-unit handling and synthesis completeness.

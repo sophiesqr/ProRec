@@ -6,11 +6,14 @@ def build_coverage(ledger):
     issues=defaultdict(list)
     for x in m.get("extraction_issues",[]):
         issues[x["id"]].append(x)
-    sent=defaultdict(set); unresolved=defaultdict(set)
+    sent=defaultdict(set); unresolved=defaultdict(set); batch_issues=defaultdict(list)
     reported=[b for b in ledger["batches"] if b["status"]=="reported"]
     for b in ledger["batches"]:
         target=sent if b["status"]=="reported" else unresolved
-        for ref in b["sources"]:target[ref["source_id"]].add(ref["locator"])
+        for ref in b["sources"]:
+            target[ref["source_id"]].add(ref["locator"])
+            if b["status"]!="reported":
+                batch_issues[ref["source_id"]].append({"locator":ref["locator"],"reason":b.get("failure_reason") or "Batch did not return a usable report"})
     for ref in m.get("request_sources",[]):
         (sent if reported else unresolved)[ref["source_id"]].add(ref["locator"])
     limited=ledger.get("limited_cross_group_draft") or {}
@@ -31,13 +34,13 @@ def build_coverage(ledger):
         else:state="EXTRACTED TEXT INCLUDED IN COMPLETED AI BATCHES"
         rows.append({"source_id":i,"file":d["path"],"role":d["role"],"extraction_status":d["status"],
             "status":state,"included_unit_count":len(included),
-            "excluded_or_unprocessed_locators":sorted(excluded),"review_flags":review,
+            "excluded_or_unprocessed_locators":sorted(excluded),"review_flags":review,"batch_issues":batch_issues[i],
             "not_in_final_selected_original_evidence":scope_omissions,
             "reason_if_not_considered":("No successfully analyzed text; extraction or batch unavailable" if not included else "")})
     for name in m.get("unindexed_uploads",[]):
         rows.append({"source_id":None,"file":name,"role":"not indexed","extraction_status":"not indexed",
             "status":"NOT CONSIDERED IN COMPLETED AI BATCHES","included_unit_count":0,
-            "excluded_or_unprocessed_locators":[],"review_flags":[],"not_in_final_selected_original_evidence":[],
+            "excluded_or_unprocessed_locators":[],"review_flags":[],"batch_issues":[],"not_in_final_selected_original_evidence":[],
             "reason_if_not_considered":"Uploaded file absent from extraction index; pages unknown"})
     return {"documents":rows,"not_considered_files":sum(x["included_unit_count"]==0 for x in rows),
         "partial_or_flagged_files":sum(x["status"]=="PARTIAL OR FLAGGED EXTRACTION" for x in rows),

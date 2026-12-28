@@ -12,7 +12,7 @@ def report_text(ledger):
     draft=ledger.get("global_report_candidate")
     limited=ledger.get("limited_cross_group_draft") or {}
     review=ledger.get("citation_review")
-    if not isinstance(draft,str) or not draft.strip():
+    if (not isinstance(draft,str) or not draft.strip()) and isinstance(limited.get("report"),str) and limited["report"].strip():
         draft=limited.get("report")
         review=limited.get("citation_review")
         cov=limited.get("coverage",{})
@@ -21,6 +21,8 @@ def report_text(ledger):
                       "Omitted evidence may be responsive. Do not rely on global absence or fulfillment conclusions.",""])
     if not isinstance(draft,str) or not draft.strip():
         draft=ledger.get("fallback_report")
+        review=ledger.get("fallback_citation_review")
+        lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
     lines.extend([draft,"","EVIDENCE COVERAGE"])
@@ -35,6 +37,8 @@ def report_text(ledger):
             lines.append(row["file"]+" | "+row["status"])
             if row["reason_if_not_considered"]:lines.append(row["reason_if_not_considered"])
             if row["excluded_or_unprocessed_locators"]:lines.append("Excluded or unprocessed: "+", ".join(row["excluded_or_unprocessed_locators"]))
+            for issue in row.get("batch_issues",[]):
+                lines.append(f"{issue['locator']} | {issue['reason']}")
             for flag in row["review_flags"]:
                 lines.append(f"{flag['locator']} | {flag['reason']} | extracted text included in completed batch: {flag['text_in_completed_batch']}")
             if row["not_in_final_selected_original_evidence"]:
@@ -50,7 +54,7 @@ def report_text(ledger):
     if review:
         lines.append(f"{review.get('status','unknown')}; citations: {review.get('count','unknown')}; unresolved: {review.get('unresolved','unknown')}")
         for ref in review.get("references",[]):
-            lines.append(" | ".join(str(ref.get(k,"")) for k in ("source_id","locator","status")))
+            lines.append(("Batch "+str(ref["batch"])+" | " if "batch" in ref else "")+" | ".join(str(ref.get(k,"")) for k in ("source_id","locator","status")))
     lines.append("Citation syntax and locator existence do not establish accuracy, quotation fidelity or legal entailment.")
     statutory=ledger.get("louisiana_statutory_screen")
     if statutory:

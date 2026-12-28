@@ -1,12 +1,12 @@
 """Chromium regression of the real AI preparation script, with synthetic mocked HTTP responses."""
-import json,unittest
+import json,os,unittest
 from playwright.sync_api import sync_playwright,expect
 from prorec_cloud import AI_PREPARATION
 
 class BrowserUI(unittest.TestCase):
     def test_selection_and_preview(self):
         with sync_playwright() as p:
-            browser=p.chromium.launch(headless=True)
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
             page=browser.new_page()
             errors=[]
             page.on("pageerror",lambda e:errors.append(str(e)))
@@ -54,5 +54,38 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#ai-run")).to_be_enabled()
             roles.nth(0).select_option("production")
             expect(page.locator("#ai-run")).to_be_disabled()
+            self.assertEqual(errors,[])
+            browser.close()
+
+    def test_partial_report_and_citation_review(self):
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page()
+            errors=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            ledger={"global_status":"BATCH-LOCAL DRAFTS ONLY - NO CONSOLIDATED FINDINGS",
+                    "fallback_report":"SYNTHETIC finding: readable contract was produced.",
+                    "report_coverage":{"not_considered_files":1,"partial_or_flagged_files":1,"scope_note":"Synthetic coverage only.",
+                        "documents":[{"file":"scanned.pdf","status":"PARTIAL OR FLAGGED EXTRACTION","reason_if_not_considered":"",
+                                      "excluded_or_unprocessed_locators":["page:7"],"review_flags":[],"batch_issues":[{"locator":"page:7","reason":"OCR failed"}],"not_in_final_selected_original_evidence":[]},
+                                     {"file":"unindexed.pdf","status":"NOT CONSIDERED IN COMPLETED AI BATCHES","reason_if_not_considered":"Uploaded file absent from extraction index; pages unknown",
+                                      "excluded_or_unprocessed_locators":[],"review_flags":[],"batch_issues":[],"not_in_final_selected_original_evidence":[]}]},
+                    "fallback_citation_review":{"status":"REVIEW REQUIRED","count":1,"unresolved":1,"references":[{"batch":1,"source_id":"SYN-C","locator":"page:9","status":"REVIEW REQUIRED"}]}}
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/": route.fulfill(content_type="text/html",body="<!doctype html>"+AI_PREPARATION.replace("__AI_TOKEN__",json.dumps("synthetic-token")))
+                elif path=="/ai/jobs": route.fulfill(json=[{"id":"SYN-JOB","files":3}])
+                elif path=="/ai/result": route.fulfill(json=ledger)
+                else: route.abort()
+            page.route("https://test.invalid/**",reply)
+            page.goto("https://test.invalid/")
+            page.locator("#ai-refresh").click()
+            expect(page.locator("#ai-job option")).to_have_count(2)
+            page.locator("#ai-job").select_option("SYN-JOB")
+            page.locator("#ai-view").click()
+            report=page.locator("#ai-report")
+            for expected in ("readable contract was produced","scanned.pdf","page:7","OCR failed","unindexed.pdf","pages unknown","Batch 1 | SYN-C | page:9 | REVIEW REQUIRED"):
+                expect(report).to_contain_text(expected)
+            for button in ("#ai-report-download","#ai-word","#ai-pdf"):expect(page.locator(button)).to_be_enabled()
             self.assertEqual(errors,[])
             browser.close()

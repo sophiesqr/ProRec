@@ -168,6 +168,53 @@ class HybridTest(unittest.TestCase):
             self.assertTrue(rows["partial.pdf"]["review_flags"][0]["text_in_completed_batch"])
             for item in ("Synthetic contract finding.","partial.pdf","page:2","failed.pdf","unindexed.pdf"):
                 self.assertIn(item,report_text(ledger))
+    def test_partial_batch_recovery_and_citation_scope(self):
+        from hybrid_investigation import investigate
+        from dify_backend import BatchValidationError, WorkflowError
+        from ai_report_export import report_text
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"synthetic.db"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                for n,(i,t) in enumerate([("SYN-R","Provide records"),("SYN-A","alpha "*110),("SYN-B","bravo "*110),("SYN-C","charlie "*95)],1):
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1)",(i,i+".txt","complete"))
+                    db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(n,i,"page:1",t,"ok","native"))
+            ids=["SYN-A","SYN-B","SYN-C"]
+            env={"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}
+            first={"report":"[Source: SYN-A | Locator: page:1] [Source: SYN-C | Locator: page:1]"}
+            last={"report":"[Source: SYN-C | Locator: page:1]"}
+            self.assertEqual(len(plan(path,["SYN-R"],ids,budget=1000)["batches"]),3)
+            with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",side_effect=[first,BatchValidationError("invalid"),last]) as batch:
+                ledger=investigate(path,["SYN-R"],ids,Path(tmp)/"partial.json",authorized=True,max_runs=3,budget=1000)
+                self.assertEqual(batch.call_count,3)
+            self.assertFalse(ledger["all_planned_batches_reported"])
+            self.assertIn("SYN-C",ledger["fallback_report"])
+            self.assertEqual(ledger["fallback_citation_review"]["unresolved"],1)
+            refs=ledger["fallback_citation_review"]["references"]
+            self.assertEqual([(r["batch"],r["status"]) for r in refs],[(1,"LOCATOR FOUND"),(1,"REVIEW REQUIRED"),(3,"LOCATOR FOUND")])
+            rows={r["file"]:r for r in ledger["report_coverage"]["documents"]}
+            self.assertEqual(rows["SYN-B.txt"]["excluded_or_unprocessed_locators"],["page:1"])
+            self.assertIn("structural validation",rows["SYN-B.txt"]["batch_issues"][0]["reason"])
+            text=report_text(ledger)
+            self.assertIn("BATCH-LOCAL DRAFTS ONLY",text)
+            self.assertNotIn("LIMITED CROSS-GROUP DRAFT",text)
+            self.assertIn("Batch 1 | SYN-C | page:1 | REVIEW REQUIRED",text)
+            with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",side_effect=[first,WorkflowError("unknown"),last]) as batch:
+                stopped=investigate(path,["SYN-R"],ids,Path(tmp)/"stopped.json",authorized=True,max_runs=3,budget=1000)
+                self.assertEqual(batch.call_count,2)
+            self.assertEqual(stopped["report_coverage"]["not_considered_files"],2)
+            self.assertIn("not attempted",stopped["batches"][2]["failure_reason"])
+    def test_dify_distinguishes_confirmed_invalid_report_from_unknown_failure(self):
+        from dify_backend import BatchValidationError, WorkflowError, Evidence
+        with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}):
+            client=DifyClient(authorized=True,max_runs=2)
+            evidence=[Evidence("SYN","page:1","synthetic")]
+            with patch.object(client,"_call",side_effect=[{"id":"a"},{"id":"b"},{"data":{"status":"succeeded","outputs":{"validation_warning":"bad format"}}}]):
+                with self.assertRaises(BatchValidationError):client.reconcile(evidence,evidence)
+            with patch.object(client,"_call",side_effect=[{"id":"a"},{"id":"b"},{"data":{"status":"failed"}}]):
+                with self.assertRaises(WorkflowError) as err:client.reconcile(evidence,evidence)
+            self.assertNotIsInstance(err.exception,BatchValidationError)
+            self.assertEqual(client.remaining,0)
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"

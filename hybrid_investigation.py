@@ -1,7 +1,7 @@
 """Explicit bounded investigation runner with optional full-evidence synthesis."""
 from evidence_batching import plan
 from cross_batch import fingerprint,reconcile_ledger,save_ledger
-from dify_backend import DifyClient,WorkflowError,packet
+from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
 def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None):
@@ -31,9 +31,13 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         key=fingerprint(b)
         try:
             results.append(dict(client.reconcile(p["requests"],b),batch_id=key,status="succeeded"))
-            notify("batch analysis",len(results))
+            notify("batch analysis",sum(r["status"]=="succeeded" for r in results))
+        except BatchValidationError:
+            # The remote call completed; do not retry it. Continue other already-authorized batches.
+            results.append({"batch_id":key,"status":"failed","failure_reason":"Completed workflow report failed structural validation"})
         except WorkflowError:
-            results.append({"batch_id":key,"status":"failed"})
+            # Transport, authorization, quota, or unknown remote outcomes remain fail-closed.
+            results.append({"batch_id":key,"status":"failed","failure_reason":"Workflow failed or remote outcome unknown; execution stopped without retry"})
             break
     notify("reconciliation",sum(r["status"]=="succeeded" for r in results))
     ledger=reconcile_ledger(p,results)
@@ -70,6 +74,20 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         parts=[f"## Batch {i} — batch-local draft only\n"+b["report"] for i,b in enumerate(ledger["batches"],1) if b["status"]=="reported"]
         ledger["fallback_report"]="\n\n".join(parts) if parts else "No AI batch completed. Review the coverage appendix and extraction findings; no AI reconciliation conclusions are available."
         ledger["global_status"]="BATCH-LOCAL DRAFTS ONLY - NO CONSOLIDATED FINDINGS" if parts else "NO SUCCESSFUL AI BATCH - COVERAGE ONLY"
+    from source_verification import verify_report_references
+    # Check each draft only against the evidence actually sent to that individual batch.
+    for b,evidence in zip(ledger["batches"],p["batches"]):
+        if b["status"]=="reported":
+            b["citation_review"]=verify_report_references(b["report"],p["requests"]+evidence)
+    if ledger.get("fallback_report"):
+        refs=[]
+        reviews=[b["citation_review"] for b in ledger["batches"] if "citation_review" in b]
+        for i,b in enumerate(ledger["batches"],1):
+            refs.extend(dict(ref,batch=i) for ref in b.get("citation_review",{}).get("references",[]))
+        ledger["fallback_citation_review"]={"references":refs,"count":len(refs),
+            "unresolved":sum(ref["status"]!="LOCATOR FOUND" for ref in refs),
+            "status":"LOCATORS FOUND" if reviews and all(r["status"]=="LOCATORS FOUND" for r in reviews) else "REVIEW REQUIRED",
+            "limitation":"Each citation was checked against its own batch and request evidence only."}
     from report_coverage import build_coverage
     ledger["report_coverage"]=build_coverage(ledger)
     notify("source verification",sum(r["status"]=="succeeded" for r in results))

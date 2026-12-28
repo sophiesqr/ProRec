@@ -8,6 +8,9 @@ MAX_RESPONSE=8*1024*1024
 
 class WorkflowError(RuntimeError): pass
 
+class BatchValidationError(WorkflowError):
+    """A completed workflow produced an unusable report; later distinct batches may proceed."""
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise WorkflowError("Dify redirect refused; no credentials forwarded")
@@ -65,5 +68,6 @@ class DifyClient:
         result=self._call("/workflows/run",json.dumps({"inputs":inputs,"response_mode":"blocking","user":self.user}).encode(),"application/json")
         data=result.get("data") or {}; outputs=data.get("outputs") or {}
         report=outputs.get("compliance_report")
-        if data.get("status")!="succeeded" or outputs.get("validation_warning") or not isinstance(report,str) or not report.strip(): raise WorkflowError("Workflow failed or report did not pass structural validation")
+        if data.get("status")!="succeeded": raise WorkflowError("Workflow execution failed")
+        if outputs.get("validation_warning") or not isinstance(report,str) or not report.strip(): raise BatchValidationError("Completed workflow report did not pass structural validation")
         return {"report":report,"run_id":data.get("id"),"elapsed_time":data.get("elapsed_time"),"total_tokens":data.get("total_tokens"),"request_bytes":len(req),"production_bytes":len(prod),"validation":"workflow structural validation only; factual accuracy unverified"}

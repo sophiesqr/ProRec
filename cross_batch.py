@@ -22,6 +22,7 @@ def reconcile_ledger(plan, results):
         entries.append({"batch_id":key,"status":"reported" if ok else "unresolved",
             "sources":[{"source_id":e.source_id,"locator":e.locator} for e in batch],
             "report":report if ok else None,"run_id":result.get("run_id"),
+            "failure_reason":None if ok else result.get("failure_reason","Batch not attempted or no usable report"),
             "total_tokens":result.get("total_tokens"),
             "warning":"Batch-local findings only. Absence, fulfillment and compliance conclusions are not global findings."})
     manifest=plan["manifest"]
