@@ -33,6 +33,34 @@ class HybridTest(unittest.TestCase):
         self.assertNotIn("global_report_candidate",result)
         factory.assert_called_once()
         with self.assertRaises(ValueError): synthesize_selected(req,batches,{"all_groups_reported":False},authorized=True,client_factory=factory)
+    def test_grouped_guarded_pipeline(self):
+        from guarded_investigation import execute
+        from execution_guard import ExecutionGuard
+        from dify_synthesis import SynthesisClient
+        from browser_preflight import preflight
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"synthetic.db"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                db.execute("INSERT INTO documents VALUES('SYN-R-1','request.txt','complete',1)")
+                db.execute("INSERT INTO units VALUES(0,'SYN-R-1','page:1','Synthetic request: provide contract','ok','native')")
+                for i in range(12):
+                    source=f"SYN-C-{i}"
+                    db.execute("INSERT INTO documents VALUES(?,?,?,1)",(source,source+".txt","complete"))
+                    db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(i+1,source,"page:1","Synthetic contract "+ "contract "*1300,"ok","native"))
+            ids=[f"SYN-C-{i}" for i in range(12)]
+            p=preflight(path,["SYN-R-1"],ids)
+            self.assertFalse(p["full_evidence_synthesis_fits"])
+            self.assertEqual(p["maximum_planned_workflow_calls"],5)
+            guard=ExecutionGuard(5)
+            with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","DIFY_SYNTHESIS_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}), patch.object(DifyClient,"reconcile",return_value={"report":"Synthetic batch draft"}) as batch, patch.object(SynthesisClient,"synthesize",return_value={"report":"Synthetic synthesis draft"}) as synth:
+                result=execute(path,["SYN-R-1"],ids,Path(tmp)/"ledger.json",guard=guard,secret="x"*32,consent=True,approved_calls=5)
+                self.assertEqual(batch.call_count,2)
+                self.assertEqual(synth.call_count,3)
+                self.assertEqual(guard.remaining,0)
+                self.assertIsNone(result["global_report_candidate"])
+                self.assertGreater(result["limited_cross_group_draft"]["coverage"]["omitted_units"],0)
+                self.assertTrue((Path(tmp)/"ledger.json").is_file())
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
