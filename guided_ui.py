@@ -48,7 +48,7 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <p class="small"><a id="preliminary" target="_blank" rel="noopener noreferrer">Optional: preliminary rule-based review (not the AI report)</a></p></div>
 <p id="analysis-status" role="status"></p><button id="check-status" class="secondary" hidden>Check analysis status</button></section>
 <section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="xlsx" class="secondary">Download evidence workbook</button><button id="html" class="secondary">Download clickable verification report</button><button id="ledger" class="secondary">Download JSON ledger</button><button id="add-more" class="secondary">Add supplemental records</button></div><section id="gaps"></section><article id="report"></article><div id="details"></div></section>
-<p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity (typically one hour in this alpha); download your reports before leaving. Local deletion does not erase external AI-provider data.</p></main>
+<p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity (typically one hour in this alpha); download your reports before leaving. Local deletion does not erase external AI-provider data.</p><p class="muted small">__BUILD_CAPTION__</p></main>
 <script>
 "use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,focusPrepared=null,inventory=[],pollGeneration=0,revisionParent=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -227,9 +227,10 @@ def demo_json():
     from fictional_demo import demo_ledger
     return json.dumps(demo_ledger(),ensure_ascii=True).replace("<","\\u003c").replace("&","\\u0026")
 
-def guided_html(token):
+def guided_html(token,build_caption="Experimental alpha"):
     from source_ui import SOURCE_UI_JS
-    return PAGE.replace("__TOKEN__",json.dumps(token)).replace("__DEMO_JSON__",demo_json()).replace("__SOURCE_UI_JS__",SOURCE_UI_JS)
+    from html import escape
+    return PAGE.replace("__TOKEN__",json.dumps(token)).replace("__DEMO_JSON__",demo_json()).replace("__SOURCE_UI_JS__",SOURCE_UI_JS).replace("__BUILD_CAPTION__",escape(build_caption))
 
 def static_demo_html():
     """GitHub Pages portfolio demo; same curated data and renderer, no backend."""

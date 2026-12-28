@@ -8,6 +8,7 @@ import threading
 import subprocess
 import sqlite3
 import sys
+import re
 
 from pathlib import Path
 from http.cookies import SimpleCookie
@@ -39,6 +40,15 @@ from execution_guard import ExecutionGuard
 ai_guard = ExecutionGuard(int(os.environ.get("PROREC_AI_RUN_ALLOWANCE","0")))
 ai_slot = threading.BoundedSemaphore(1)
 source_view_slot=threading.BoundedSemaphore(1)
+
+def release_info():
+    sha=os.environ.get("RENDER_GIT_COMMIT","")
+    return {"commit":sha.lower() if re.fullmatch(r"[a-fA-F0-9]{7,40}",sha) else None,
+            "session_idle_seconds":SESSION_TTL,"service":"ProRec experimental alpha"}
+
+def release_caption():
+    info=release_info()
+    return ("Build "+info["commit"][:12] if info["commit"] else "Build identifier unavailable")+f" · Temporary session idle limit {info['session_idle_seconds']//60} min"
 
 WORKFLOW = """
 <section aria-label="ProRec investigative workflow" style="max-width:980px;margin:20px auto;padding:20px;border:1px solid #94a3b8;border-radius:12px"><h2>Public records investigation workflow</h2><p>From requests and productions to source-cited investigative findings.</p><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 01</small><h3 style="margin:6px 0">Upload requests, productions & correspondence</h3><p style="margin:0">Original and supplemental requests, produced records, agency responses and related correspondence.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 02</small><h3 style="margin:6px 0">Validate, extract & OCR</h3><p style="margin:0">Validate files; extract native text and structured data; OCR scanned PDFs; flag extraction failures.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 03</small><h3 style="margin:6px 0">Classify records & label contents</h3><p style="margin:0">Identify document type, headings, key contents, parties, dates and reference identifiers; index source evidence.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 04</small><h3 style="margin:6px 0">Analyze request scope & production coverage</h3><p style="margin:0">Identify request items, requested date ranges and record categories; inventory potentially responsive records and agency statements.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 05</small><h3 style="margin:6px 0">Cross-reference requests against productions</h3><p style="margin:0">Screen each request for related records, apparent partial coverage, no responsive record identified, and unresolved dispositions.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 06</small><h3 style="margin:6px 0">Identify gaps, inconsistencies & potential missing records</h3><p style="margin:0">Flag missing pages or execution details, earlier versions, conflicting dates or amounts, and references suggesting additional records may exist.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 07</small><h3 style="margin:6px 0">Louisiana Public Records Law compliance</h3><p style="margin:0">Analyze whether the custodian complied with Louisiana public records statutes.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 08</small><h3 style="margin:6px 0">Recommend supplemental requests</h3><p style="margin:0">Group investigative leads, prioritize follow-ups and draft proposed request language with supporting citations.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 09</small><h3 style="margin:6px 0">Verify evidence & draft investigative report</h3><p style="margin:0">Compile executive summary, inventory, request-by-request assessment, discrepancies, follow-ups, source citations and limitations for human review.</p></div><div aria-hidden="true" style="text-align:center;font-size:24px;line-height:1.4">↓</div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>STEP 10</small><h3 style="margin:6px 0">Reassess supplemental productions</h3><p style="margin:0">Compare cumulative snapshots where available; identify new evidence and unresolved requests without automatically closing them.</p></div><p>↺ Repeat with supplemental records. Screening results require human verification; a missing match does not establish withholding. Cumulative comparison requires categorized case snapshots.</p><p><a href="https://github.com/sophiesqr/ProRec" target="_blank" rel="noopener noreferrer">Explore the architecture on GitHub</a></p></section>
@@ -410,6 +420,12 @@ class Gateway(BaseHTTPRequestHandler):
             self.send_header("Cache-Control","public, max-age=300")
             self.send_header("X-Content-Type-Options","nosniff")
             self.end_headers();self.wfile.write(data);return
+        if method=="GET" and path=="/version":
+            import json
+            body=json.dumps(release_info(),ensure_ascii=False).encode("utf-8")
+            self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+            self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")
+            self.end_headers();self.wfile.write(body);return
         cookies = SimpleCookie()
 
         try:
@@ -465,7 +481,7 @@ class Gateway(BaseHTTPRequestHandler):
             def dispatch(inner, method):
                 if path=="/guided" and method=="GET":
                     from guided_ui import guided_html
-                    return inner.send_data(200,guided_html(workspace.token).encode("utf-8"),"text/html; charset=utf-8")
+                    return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
                 if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
@@ -645,7 +661,8 @@ class Gateway(BaseHTTPRequestHandler):
                         entry='<section style="max-width:980px;margin:16px auto;padding:16px;background:#eaf4f3;border-radius:12px"><h2>Continue to AI investigation</h2><p>Use the guided workflow to automatically prepare and resume your extracted records.</p><a href="/guided">Open guided ProRec</a> &nbsp; | &nbsp; <a href="#ai-preparation">Go to advanced AI controls</a></section>'
                         page=prepend_cloud_main(page,entry)
                         page=append_cloud_main(page,preparation+WORKFLOW)
-                    page=append_cloud_main(page,NOTICE)
+                    from html import escape
+                    page=append_cloud_main(page,NOTICE+'<p style="font-size:12px;color:#627083">'+escape(release_caption())+'</p>')
                     body = page.encode("utf-8")
 
                 super().send_data(status, body, ctype)

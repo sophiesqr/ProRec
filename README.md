@@ -70,3 +70,5 @@ Use only public, non-sensitive records in the hosted alpha. Do not upload confid
 No match is not proof of nonproduction; a reference is not a produced primary record. An invoice is not evidence of settlement. ProRec does not certify fulfillment, statutory compliance or wrongdoing. Independent source and legal verification is required.
 
 No open-source license has been selected.
+
+The live service exposes a read-only [/version](https://prorec.onrender.com/version) endpoint when deployed with build metadata, useful for confirming which commit is running.

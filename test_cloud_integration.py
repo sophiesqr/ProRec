@@ -80,6 +80,11 @@ class CloudIntegration(unittest.TestCase):
             try:
                 # Public sample is immutable, works without workspace cookie, and does not call AI.
                 before=len(cloud.sessions)
+                with patch.dict(os.environ,{"RENDER_GIT_COMMIT":"a"*40}):
+                    version_status,h,body=call("/version")
+                    self.assertEqual(version_status,200)
+                    self.assertEqual(json.loads(body)["commit"],"a"*40)
+                    self.assertEqual(len(cloud.sessions),before)
                 status,h,body=call("/demo/export/docx")
                 self.assertEqual(status,200);self.assertTrue(body.startswith(b"PK"))
                 self.assertEqual(len(cloud.sessions),before)
