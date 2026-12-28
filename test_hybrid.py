@@ -91,6 +91,20 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(checks["LA-32-D"]["status"],"CANDIDATES FOR HUMAN REVIEW")
         self.assertEqual(checks["LA-35"]["status"],"NO KEYWORD CANDIDATE - NOT ASSESSED")
         self.assertIn("No compliance or violation determination",r["limitations"])
+    def test_louisiana_conditional_dates(self):
+        from datetime import date
+        from louisiana_deadlines import calculate
+        # Entirely synthetic calendar fixture; no claim about actual legal holidays.
+        start=date(2026,1,5)
+        holidays=[date(2026,1,7)]
+        with self.assertRaises(ValueError):
+            calculate("44:32(D)",start,holidays)
+        r=calculate("44:32(D)",start,holidays,calendar_verified=True,trigger_verified=True)
+        self.assertEqual(r["calculated_date"],"2026-01-13")
+        self.assertEqual(r["excluded_days"],["2026-01-07","2026-01-10","2026-01-11"])
+        self.assertIn("CONDITIONAL",r["status"])
+        r=calculate("44:33(B)(1)",start,holidays,calendar_verified=True,trigger_verified=True)
+        self.assertEqual(r["calculated_date"],"2026-01-09")
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
