@@ -1,14 +1,20 @@
-"""Explicit bounded investigation runner. Single-batch global report only until synthesis is validated."""
+"""Explicit bounded investigation runner with optional full-evidence synthesis."""
 from evidence_batching import plan
 from cross_batch import fingerprint,reconcile_ledger,save_ledger
-from dify_backend import DifyClient,WorkflowError
+from dify_backend import DifyClient,WorkflowError,packet
+from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False):
     p=plan(db_path,request_ids,production_ids,budget=budget)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     if len(p["batches"])>max_runs: raise ValueError("Planned batches exceed authorized run allowance; no calls made")
     from pathlib import Path
     if Path(output_path).exists(): raise FileExistsError(output_path)
+    synthesis=None
+    if enable_synthesis and len(p["batches"])>1:
+        # Refuse oversized global evidence before incurring batch charges.
+        packet([e for b in p["batches"] for e in b])
+        synthesis=SynthesisClient(authorized=authorized)
     client=DifyClient(authorized=authorized,max_runs=max_runs)
     results=[]
     for b in p["batches"]:
@@ -23,6 +29,14 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     if len(p["batches"])==1 and ledger["strict_extraction_coverage_gate"]:
         ledger["global_report_candidate"]=results[0]["report"]
         ledger["global_status"]="SINGLE BATCH DRAFT - SOURCE AND FACTUAL REVIEW REQUIRED"
+    elif synthesis is not None and ledger["strict_extraction_coverage_gate"]:
+        try:
+            result=synthesis.synthesize(p["requests"],[e for b in p["batches"] for e in b],ledger)
+            ledger["global_report_candidate"]=result["report"]
+            ledger["synthesis_diagnostics"]={k:v for k,v in result.items() if k!="report"}
+            ledger["global_status"]="SYNTHESIS DRAFT - SOURCE AND FACTUAL REVIEW REQUIRED"
+        except (WorkflowError,ValueError):
+            ledger["global_status"]="SYNTHESIS FAILED OR INPUT LIMIT EXCEEDED - NO GLOBAL ABSENCE FINDINGS"
     else:
         ledger["global_status"]="GLOBAL SYNTHESIS REQUIRED - NO GLOBAL ABSENCE FINDINGS"
     save_ledger(output_path,ledger)
