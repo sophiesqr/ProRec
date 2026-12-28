@@ -33,6 +33,10 @@ sessions = {}
 lock = threading.RLock()
 analysis_slot = threading.BoundedSemaphore(1)
 
+WORKFLOW = """
+<section aria-label="ProRec workflow" style="margin:20px 16px;padding:20px;border:1px solid #94a3b8;border-radius:12px"><h2 style="margin:0 0 8px">How ProRec works</h2><p>From public records to traceable investigative findings.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px"><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>01 →</small><h3 style="margin:6px 0">Upload records</h3><p style="margin:0">PDF · DOCX · XLSX · CSV · EML · TXT</p></div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>02 →</small><h3 style="margin:6px 0">Validate & extract</h3><p style="margin:0">Native text · structured data · OCR</p></div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>03 →</small><h3 style="margin:6px 0">Index evidence</h3><p style="margin:0">Source identifiers and quotations</p></div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>04 →</small><h3 style="margin:6px 0">Document intelligence</h3><p style="margin:0">Entities, dates and relationships</p></div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>05 →</small><h3 style="margin:6px 0">Reconcile records</h3><p style="margin:0">Potential discrepancies and gaps</p></div><div style="border:1px solid #94a3b8;border-radius:8px;padding:14px"><small>06 ✓</small><h3 style="margin:6px 0">Review findings</h3><p style="margin:0">Source-linked reports · human verification</p></div></div><p style="margin-bottom:0"><a href="https://github.com/sophiesqr/ProRec" target="_blank" rel="noopener noreferrer">Explore the architecture on GitHub</a></p></section>
+"""
+
 NOTICE = """
 <div style="background:#fff8eb;border:1px solid #d6b477;
 padding:16px;margin:16px;border-radius:8px;color:#40331e">
@@ -283,6 +287,8 @@ class Gateway(BaseHTTPRequestHandler):
             def send_data(inner, status, body, ctype):
                 if path in ("/", "/cases", "/review", "/reports", "/reconciliation") and ctype.startswith("text/html") and not urlsplit(self.path).query:
                     page = cloud_ui(body.decode("utf-8"))
+                    if path == "/":
+                        page = page.replace("</body>", WORKFLOW + "</body>") if "</body>" in page else page + WORKFLOW
                     page = page.replace(
                         "</body>", NOTICE + "</body>"
                     ) if "</body>" in page else page + NOTICE
