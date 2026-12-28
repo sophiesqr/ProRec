@@ -40,10 +40,11 @@ def build_coverage(ledger):
             "not_in_final_selected_original_evidence":scope_omissions,
             "reason_if_not_considered":("Not selected for focused initial AI review; extracted evidence retained." if focused_omissions[i] and not included else "No successfully analyzed text; extraction or batch unavailable" if not included else "")})
     for name in m.get("unindexed_uploads",[]):
-        rows.append({"source_id":None,"file":name,"role":"not indexed","extraction_status":"not indexed",
+        rejected=m.get("rejected_uploads",{}).get(name)
+        rows.append({"source_id":None,"file":name,"role":"not indexed","extraction_status":"rejected before extraction" if rejected else "not indexed",
             "status":"NOT CONSIDERED IN COMPLETED AI BATCHES","included_unit_count":0,
             "excluded_or_unprocessed_locators":[],"review_flags":[],"batch_issues":[],"not_in_final_selected_original_evidence":[],
-            "reason_if_not_considered":"Uploaded file absent from extraction index; pages unknown"})
+            "reason_if_not_considered":("Upload rejected before extraction: "+rejected+"; original was not stored or sent to AI." if rejected else "Uploaded file absent from extraction index; pages unknown")})
     return {"documents":rows,"not_considered_files":sum(x["included_unit_count"]==0 for x in rows),
         "partial_or_flagged_files":sum(x["status"]=="PARTIAL OR FLAGGED EXTRACTION" for x in rows),
         "final_selection_limited":has_limited,

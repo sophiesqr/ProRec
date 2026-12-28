@@ -9,8 +9,8 @@ def inventory(db_path):
     for i,_,_,_ in rows: counts[i]=counts.get(i,0)+1
     return [{"id":i,"path":p,"status":s,"eligible_units":counts.get(i,0)} for i,p,s in docs]
 
-def preflight(db_path,request_ids,production_ids,*,uploaded_names=None):
-    p=plan(db_path,request_ids,production_ids,uploaded_names=uploaded_names)
+def preflight(db_path,request_ids,production_ids,*,uploaded_names=None,rejected_uploads=None):
+    p=plan(db_path,request_ids,production_ids,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads)
     m=p["manifest"]
     try:
         packet([e for b in p["batches"] for e in b])

@@ -4,8 +4,8 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False):
-    p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names)
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False):
+    p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     original_batches=p["batches"]
     if focus_mode:

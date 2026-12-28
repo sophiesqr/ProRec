@@ -41,6 +41,12 @@ ai_guard = ExecutionGuard(int(os.environ.get("PROREC_AI_RUN_ALLOWANCE","0")))
 ai_slot = threading.BoundedSemaphore(1)
 source_view_slot=threading.BoundedSemaphore(1)
 
+UPLOAD_FORMAT_ERRORS=frozenset({
+    "File does not have a PDF header","Invalid Office archive",
+    "Office file does not match its extension","Office archive exceeds expansion limit",
+    "Email headers not recognized","Unsupported mixed-format file"
+})
+
 def release_info():
     sha=os.environ.get("RENDER_GIT_COMMIT","")
     return {"commit":sha.lower() if re.fullmatch(r"[a-fA-F0-9]{7,40}",sha) else None,
@@ -305,6 +311,7 @@ class CloudWorkspace(prorec.base.Workspace):
                 dup.execute("UPDATE meta SET value=? WHERE key='root'",(str((j["folder"]/"records").resolve()),))
                 dup.commit()
             j["reuse_extraction"]=True;j["parent_revision"]=parent_id
+            j["rejected_uploads"]=dict(parent.get("rejected_uploads",{}))
             (j["folder"]/"revision.json").write_text(json.dumps({"parent_id":parent_id,"inherited_files":roles,"source_sha256":{name:manifest["files"][name]["sha256"] for name in roles}},ensure_ascii=False,indent=2),encoding="utf-8")
             return {"id":jid,"parent_id":parent_id,"inherited_roles":roles,"carried_files":len(roles),"carried_bytes":j["bytes"],"ai_calls_made":0,"scope":"Combined revision retains previous sources and results. A new AI analysis requires a new authorization and may analyze earlier records again."}
         except Exception:
@@ -316,7 +323,23 @@ class CloudWorkspace(prorec.base.Workspace):
             total = self.stored_source_bytes()
             if length > MAX_UPLOAD or total + length > MAX_TOTAL or self.get(jid)["bytes"]+length>MAX_TOTAL:
                 raise ValueError("Cloud upload limit exceeded.")
-            return super().upload(jid, name, length, stream)
+            job=self.get(jid)
+            try:
+                result=super().upload(jid, name, length, stream)
+            except ValueError as e:
+                # The base uploader has already rejected and removed the staged bytes.
+                # Do not retain invalid paths, credentials, unknown results or raw file content.
+                if str(e) in UPLOAD_FORMAT_ERRORS and job["state"]=="uploading":
+                    if len(job.get("rejected_uploads",{}))>=500 and name not in job["rejected_uploads"]:raise ValueError("Rejected upload inventory limit reached; review selected files.") from e
+                    from lexaudit_app_v320 import name_ok
+                    safe=name_ok(name,Path(name).suffix.lower())
+                    job.setdefault("rejected_uploads",{})[safe]=str(e)
+                raise
+            # A corrected file with the same name resolves the previous failed attempt.
+            rejected=job.get("rejected_uploads",{})
+            for old in list(rejected):
+                if old.casefold()==name.casefold():rejected.pop(old)
+            return result
 
 
 def remove_workspace_files(root):
@@ -598,7 +621,7 @@ class Gateway(BaseHTTPRequestHandler):
                                         prior_ledger=json.loads(prior_path.read_text(encoding="utf-8"))
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
@@ -631,7 +654,7 @@ class Gateway(BaseHTTPRequestHandler):
                                 if role in ("request","production","correspondence"):
                                     doc["suggested_role"]="request" if role=="request" else "production"
                         return inner.js(200,result)
-                    result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"])
+                    result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}))
                     # Configuration availability only; never return credential values or allowance before operator authentication.
                     result["workflow_configured"]=bool(os.environ.get("DIFY_API_KEY") and os.environ.get("DIFY_API_URL","").rstrip("/")=="https://api.dify.ai/v1")
                     result["synthesis_configured"]=bool(os.environ.get("DIFY_SYNTHESIS_API_KEY"))

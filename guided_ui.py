@@ -61,7 +61,7 @@ async function api(path,payload,raw=null,name=null){
  if(raw!==null){options.body=raw;options.headers["Content-Type"]="application/octet-stream";options.headers["X-File-Name"]=encodeURIComponent(name);}
  else if(payload!==undefined){options.body=JSON.stringify(payload);options.headers["Content-Type"]="application/json";}
  const r=await fetch(path,options);let d;try{d=await r.json()}catch(_){throw Error("The server response could not be read. Check investigation status before retrying.");}
- if(!r.ok)throw Error(d.error||"Request failed");return d;
+ if(!r.ok){const e=Error(d.error||"Request failed");e.status=r.status;throw e;}return d;
 }
 const inputs=[["request-files","request"],["production-files","production"],["correspondence-files","correspondence"]];
 function files(){return inputs.flatMap(([id,category])=>Array.from($(id).files,file=>({file,category})));}
@@ -97,12 +97,24 @@ $("start").onclick=async()=>{
  try{
  const d=prior?await api("/ai/extend",{job_id:prior,confirmed:true}):await api("/new",{mode:"mixed",confirmed:true});
  job=d.id;created=job;sessionStorage.setItem("prorec-guided-job",job);
- const inherited=d.inherited_roles||{},used=new Set(Object.keys(inherited).map(x=>x.toLowerCase())),newRoles={};
+ const inherited=d.inherited_roles||{},used=new Set(Object.keys(inherited).map(x=>x.toLowerCase())),newRoles={},rejected=[];
+ const formatErrors=new Set(["File does not have a PDF header","Invalid Office archive","Office file does not match its extension","Office archive exceeds expansion limit","Email headers not recognized","Unsupported mixed-format file"]);
  if(prior)$("upload-status").textContent="Carried forward "+d.carried_files+" prior files. Uploading supplemental records…";
  for(let i=0;i<list.length;i++){let name=list[i].file.name,attempt=1;const original=name;const dot=name.lastIndexOf("."),suffix=dot>=0?name.slice(dot):"",stem=dot>=0?name.slice(0,dot):name;
  while(used.has(name.toLowerCase())){const prefix="Supplement-"+attempt+++"-";name=prefix+stem.slice(0,200-prefix.length-suffix.length)+suffix;}
- used.add(name.toLowerCase());newRoles[name]=list[i].category;$("upload-status").textContent="Uploading new file "+(i+1)+" of "+list.length+"…"+(original!==name?" Same-name revision preserved as "+name: "");await api("/upload/"+job,undefined,list[i].file,name);}
- await api("/categories/"+job,{...inherited,...newRoles});staged=true;await startStaged();
+ used.add(name.toLowerCase());$("upload-status").textContent="Uploading new file "+(i+1)+" of "+list.length+"…"+(original!==name?" Same-name revision preserved as "+name: "");
+ try{await api("/upload/"+job,undefined,list[i].file,name);newRoles[name]=list[i].category;}
+ catch(e){if(e.status===400&&formatErrors.has(e.message)){rejected.push({name,reason:e.message});continue;}throw e;}}
+ const roles={...inherited,...newRoles};
+ if(prior&&!Object.keys(newRoles).length)throw Error("No new supplemental files were accepted. Your previous investigation remains intact. "+rejected.map(x=>x.name+": "+x.reason).join("; "));
+ if(!Object.values(roles).includes("request")||!Object.values(roles).some(x=>x!=="request"))throw Error("No usable upload set remains: add at least one request and one production or correspondence file. "+rejected.map(x=>x.name+": "+x.reason).join("; "));
+ await api("/categories/"+job,roles);staged=true;
+ if(rejected.length){
+   busy=false;$("start").disabled=false;$("start").textContent="Continue without "+rejected.length+" rejected file"+(rejected.length===1?"":"s");$("discard").hidden=false;
+   $("upload-status").textContent=Object.keys(newRoles).length+" new files received. The following files were not accepted: "+rejected.map(x=>x.name+": "+x.reason).join("; ")+". Continue with the accepted files, or discard to select corrected originals. Exclusions will appear in the AI coverage report.";return;
+ }
+ await startStaged();
+
  }catch(e){if(created&&!staged){try{await api("/discard/"+created,{});job=prior||null;if(prior)sessionStorage.setItem("prorec-guided-job",prior);else sessionStorage.removeItem("prorec-guided-job");}catch(_){}}lockUpload(false);fail(e.message)}
 };
 $("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your previous investigation and originals remain unchanged."))return;try{await api("/discard/"+job,{});staged=false;$("discard").hidden=true;lockUpload(false);if(revisionParent){await returnToParent();return;}job=null;sessionStorage.removeItem("prorec-guided-job");$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";}catch(e){fail(e.message)}};
@@ -133,7 +145,8 @@ async function prepare(){
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
  prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n&&p.workflow_configured!==false&&(n===1||p.synthesis_configured!==false)?{...selection,mode:"full",approved_calls:n}:null;
  focusPrepared=focus&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"focused",approved_calls:1,focus}:null;
- const issue=p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ";
+ const rejected=p.manifest?.rejected_uploads||{};const omitted=Object.entries(rejected).map(([name,reason])=>name+": "+reason);
+ const issue=(omitted.length?"Excluded before extraction: "+omitted.join("; ")+". ":"")+(p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ");
  if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+(p.large_full_review?" (all "+batches+" production batches, then a limited final synthesis).":".")+" No AI calls have been made. Enter your access code and authorize the review below.";
  else if(p.workflow_configured===false)$("plan-summary").textContent="Live AI is not configured on this service. Your extracted records remain available; no AI calls made.";
  else if(n>1&&p.synthesis_configured===false&&focusPrepared)$("plan-summary").textContent="The full review needs multi-batch synthesis configuration. A one-call focused initial review is available; your uploads remain intact.";
@@ -197,7 +210,17 @@ function renderLedger(ledger,prefix="",offlineFetch=null){
  const discovery=ledger.discovery_inventory||{};for(const [key,title] of [["people_candidates","People and roles to verify"],["signals","Additional evidence and missing information"]]){const rows=discovery[key]||[];if(!rows.length)continue;const panel=element("details");panel.append(element("summary",title+" ("+rows.length+")"),element("p",discovery.scope));for(const row of rows.slice(0,200)){const p=element("p",(row.name_candidate||row.kind)+" — "+row.quote+" ");p.append(support.link(row.source_id,row.locator,row.quote),document.createTextNode(" "+row.qualification));panel.append(p);}$("details").append(panel);}
  const temporal=ledger.temporal_obligations_screen||{};if(temporal.findings&&temporal.findings.length){const panel=element("details");panel.append(element("summary","Contract term and renewal follow-up"),element("p",temporal.scope));for(const row of temporal.findings){panel.append(element("h4",row.contract_identifier+" — "+row.kind+" "+row.date),element("p",row.status+" — "+row.qualification),element("p",row.clause.quote),support.link(row.clause.source_id,row.clause.locator,row.clause.quote),element("p",row.followup));}$("details").append(panel);}
  const revision=ledger.revision_review||{};if(revision.parent_id){const panel=element("details");panel.open=true;panel.append(element("summary","Supplemental production comparison"),element("p",revision.inherited_file_count+" prior files carried forward; "+revision.added_files.length+" new indexed files. "+revision.scope));for(const row of revision.changes.slice(0,30)){const note=element("p");note.append(element("strong",row.requested),document.createTextNode(" — "+row.old_status+" → "+row.new_status+" "));support.append(note,row.new_citations);panel.append(note);}if(!revision.changes.length)panel.append(element("p","No changed labels extracted from uniquely matching request wording; verify original records."));$("details").append(panel);}
- const cov=ledger.report_coverage||{};const details=element("details"),summary=element("summary","Evidence coverage and verification");details.append(summary,element("p",(cov.not_considered_files||0)+" files not considered; "+(cov.partial_or_flagged_files||0)+" flagged or partial. Download the complete evidence ledger for detailed citations and coverage."));$("details").append(details);
+ const cov=ledger.report_coverage||{};const details=element("details"),summary=element("summary","Evidence coverage and verification");details.open=!!(cov.not_considered_files||cov.partial_or_flagged_files);details.append(summary,element("p",(cov.not_considered_files||0)+" files not considered; "+(cov.partial_or_flagged_files||0)+" flagged or partial. "+(cov.scope_note||"Download the complete evidence ledger for detailed citations and coverage.")));
+ const exceptions=(cov.documents||[]).filter(d=>d.included_unit_count===0||d.status==="PARTIAL OR FLAGGED EXTRACTION"||(d.not_in_final_selected_original_evidence||[]).length);
+ for(const row of exceptions.slice(0,100)){const block=element("div");block.append(element("strong",row.file+" — "+(row.included_unit_count===0?"not considered":row.extraction_status||"review required")));
+  if(row.reason_if_not_considered)block.append(element("p",row.reason_if_not_considered));
+  for(const loc of (row.excluded_or_unprocessed_locators||[]).slice(0,30))block.append(element("p",loc+" — excluded or unprocessed"));
+  for(const flag of (row.review_flags||[]).slice(0,30))block.append(element("p",flag.locator+" — "+flag.reason+"; text included: "+flag.text_in_completed_batch));
+  if((row.not_in_final_selected_original_evidence||[]).length)block.append(element("p",row.not_in_final_selected_original_evidence.length+" extracted units not included in final selected original evidence."));
+  details.append(block);
+ }
+ if(exceptions.length>100)details.append(element("p",(exceptions.length-100)+" additional file entries in the evidence ledger."));
+ $("details").append(details);
 }
 function openDemo(){
  if(document.getElementById("demo-report").childElementCount)return;
@@ -207,7 +230,7 @@ function openDemo(){
 }
 async function showReport(){
  try{const ledger=await api("/ai/result",{job_id:job});$("report-card").hidden=false;
- const scope=ledger.global_report_candidate?"Report generated from supplied records. Completeness has not been independently verified.":(ledger.limited_cross_group_draft||{}).report?"This report is limited to the selected original evidence. Do not treat it as exhaustive.":"Only batch-local findings are available; no consolidated conclusion.";
+ const scope=ledger.global_report_candidate?(ledger.strict_extraction_coverage_gate===false?"Report generated from available evidence; some files or portions were excluded or flagged. Do not treat it as exhaustive.":"Report generated from supplied records. Completeness has not been independently verified."):(ledger.limited_cross_group_draft||{}).report?"This report is limited to the selected original evidence. Do not treat it as exhaustive.":"Only batch-local findings are available; no consolidated conclusion.";
  $("report-summary").textContent=scope+" Review original sources before relying on findings."+(ledger.focused_report_review?" This is a focused display. Full summaries and reconciliation are in the evidence workbook.":"");step(3);renderLedger(ledger);$("report-card").scrollIntoView({behavior:"smooth"});
  }catch(e){fail(e.message)}
 }

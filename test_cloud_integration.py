@@ -12,6 +12,38 @@ class CloudIntegration(unittest.TestCase):
     def test_partial_scan_http_workflow(self):
         self._workflow(True)
 
+    def test_rejected_upload_is_not_stored_and_is_disclosed(self):
+        import tempfile
+        from pathlib import Path
+        from browser_preflight import preflight,inventory
+        from guarded_investigation import execute
+        with tempfile.TemporaryDirectory() as td:
+            w=cloud.CloudWorkspace(Path(td));jid=w.new("mixed",True)
+            for name,data in {"request.txt":b"Fictional request for CN-100.","contract.txt":b"Fictional contract CN-100 is approved."}.items():w.upload(jid,name,len(data),io.BytesIO(data))
+            bad=b"not actually a PDF"
+            with self.assertRaisesRegex(ValueError,"PDF header"):
+                w.upload(jid,"mislabeled.pdf",len(bad),io.BytesIO(bad))
+            j=w.get(jid);self.assertFalse((j["folder"]/"records"/"mislabeled.pdf").exists())
+            self.assertEqual(j["rejected_uploads"],{"mislabeled.pdf":"File does not have a PDF header"})
+            w.categorize(jid,{"request.txt":"request","contract.txt":"production"});w.start(jid)
+            for _ in range(200):
+                if w.status(jid)["state"] in ("complete","failed"):break
+                time.sleep(.05)
+            self.assertEqual(w.status(jid)["state"],"complete")
+            docs={d["path"]:d["id"] for d in inventory(j["db"])}
+            req=[docs["request.txt"]];prod=[docs["contract.txt"]]
+            preview=preflight(j["db"],req,prod,uploaded_names=j["files"],rejected_uploads=j["rejected_uploads"])
+            self.assertTrue(preview["usable_evidence_preflight"]);self.assertFalse(preview["strict_extraction_preflight"])
+            self.assertEqual(preview["manifest"]["unindexed_uploads"],["mislabeled.pdf"])
+            with patch.dict(os.environ,{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"_call",side_effect=AssertionError("Forbidden network")),patch.object(DifyClient,"reconcile",return_value={"report":"Fictional draft"}):
+                ledger=execute(j["db"],req,prod,j["folder"]/"ai-ledger.json",guard=ExecutionGuard(1),secret="x"*32,consent=True,approved_calls=1,uploaded_names=j["files"],rejected_uploads=j["rejected_uploads"])
+            row=next(r for r in ledger["report_coverage"]["documents"] if r["file"]=="mislabeled.pdf")
+            self.assertEqual(row["extraction_status"],"rejected before extraction")
+            self.assertIn("not stored or sent to AI",row["reason_if_not_considered"])
+            self.assertFalse(ledger["strict_extraction_coverage_gate"])
+            revision=w.extend_revision(jid,True)
+            self.assertEqual(w.get(revision["id"])["rejected_uploads"],j["rejected_uploads"])
+
     def test_supplemental_revision_carries_forward_and_reuses_extraction(self):
         import tempfile,sqlite3,hashlib
         from pathlib import Path

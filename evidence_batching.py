@@ -15,7 +15,7 @@ def load_units(db_path):
 def terms(text):
     return set(re.findall(r"[\w-]+",text.casefold()))-{"the","and","for","with","from","that","this","records","provide","request"}
 
-def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=None):
+def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=None,rejected_uploads=None):
     if not 1000<=budget<=MAX_BYTES: raise ValueError("Invalid byte budget")
     req_ids,prod_ids=set(request_ids),set(production_ids)
     if not req_ids or not prod_ids or req_ids & prod_ids: raise ValueError("Explicit disjoint request and production IDs required")
@@ -50,4 +50,5 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=No
     eligible_keys={(i,loc) for i,_,loc,_ in rows}
     extraction_issues=[{"id":i,"locator":loc,"method":method,"status":status,"empty_text":bool(empty),"included_text":(i,loc) in eligible_keys}
                         for i,loc,method,status,empty in issues if i in req_ids or i in prod_ids]
-    return {"requests":requests,"batches":batches,"manifest":{"documents":[{"id":i,"path":p,"status":s,"role":"request" if i in req_ids else "production" if i in prod_ids else "unassigned"} for i,p,s in docs],"extraction_issues":extraction_issues,"request_ids_without_text":sorted(req_ids-{e.source_id for e in requests}),"unindexed_uploads":sorted(set(uploaded_names or [])-{p for _,p,_ in docs}),"request_sources":[{"source_id":e.source_id,"locator":e.locator} for e in requests],"production_units":len(production),"planned_units":sum(map(len,batches)),"production_ids_without_text":sorted(prod_ids-covered),"batch_count":len(batches),"unassigned_ids":sorted(known-req_ids-prod_ids),"warning":"Ranking is lexical, not semantic. All eligible production units are retained. Absence in one batch is not absence in the investigation. No workflow calls executed."}}
+    rejected={name:reason for name,reason in (rejected_uploads or {}).items() if name not in {p for _,p,_ in docs}}
+    return {"requests":requests,"batches":batches,"manifest":{"documents":[{"id":i,"path":p,"status":s,"role":"request" if i in req_ids else "production" if i in prod_ids else "unassigned"} for i,p,s in docs],"extraction_issues":extraction_issues,"request_ids_without_text":sorted(req_ids-{e.source_id for e in requests}),"unindexed_uploads":sorted((set(uploaded_names or [])|set(rejected))-{p for _,p,_ in docs}),"rejected_uploads":rejected,"request_sources":[{"source_id":e.source_id,"locator":e.locator} for e in requests],"production_units":len(production),"planned_units":sum(map(len,batches)),"production_ids_without_text":sorted(prod_ids-covered),"batch_count":len(batches),"unassigned_ids":sorted(known-req_ids-prod_ids),"warning":"Ranking is lexical, not semantic. All eligible production units are retained. Absence in one batch is not absence in the investigation. No workflow calls executed."}}
