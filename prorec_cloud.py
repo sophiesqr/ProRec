@@ -74,7 +74,7 @@ All findings must be independently verified against original records.
 ProRec does not provide legal advice or establish legal violations.</p>
 <p>Upload only public, non-sensitive records. Do not upload confidential,
 privileged, sealed, or sensitive personal information.</p>
-<p>Cloud defaults to fast screening: image-bearing pages with substantial native text may defer image OCR and are flagged for review. Image-only content may be missed. Set PROREC_OCR_MODE=comprehensive in the service environment for full image-page OCR. Cloud OCR uses reduced raster resolution; small print may require manual verification. Workspaces expire after approximately one hour of inactivity when no analysis is running. Download your reports before leaving. You can also delete all temporary session files; this does not delete any data retained by external AI providers.</p>
+<p>Cloud defaults to searchable-first screening: use any usable embedded text layer directly; OCR only pages without usable text. Searchable image-bearing pages are flagged because image-only content may be missed. Set PROREC_OCR_MODE=comprehensive in the service environment for full image-page OCR. Cloud OCR uses reduced raster resolution; small print may require manual verification. Workspaces expire after approximately one hour of inactivity when no analysis is running. Download your reports before leaving. You can also delete all temporary session files; this does not delete any data retained by external AI providers.</p>
 </div>
 """
 

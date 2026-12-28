@@ -36,12 +36,15 @@ def run(path,expected,legacy=False):
         results={loc:(method,status,text) for loc,method,status,text in ingest.pdf_units(path,True,"eng") if not loc.endswith("/layout")}
     elapsed=time.perf_counter()-start
     recovered=sum(expected[loc] in text for loc,(method,status,text) in results.items())
-    assert len(results)==len(expected)==recovered and all(status=="review" for method,status,text in results.values()),results
+    assert len(results)==len(expected) and all(status=="review" for method,status,text in results.values()),results
+    assert recovered==len(expected) if legacy else recovered==len(expected)-1,results
+    if not legacy:
+        assert "Visible cover label" in results["page:18"][2] and results["page:18"][0]=="native-image-ocr-deferred"
     return {"seconds":round(elapsed,3),"ocr_calls":called.call_count,"existing_layers_reused":sum(method=="existing-ocr-text-layer" for method,status,text in results.values()),"identifiers_recovered":recovered}
 def main():
     with tempfile.TemporaryDirectory() as td:
         file=Path(td)/"fictional.pdf";expected=fixture(file)
         legacy=run(file,expected,True);current=run(file,expected)
-        assert legacy["ocr_calls"]==18 and current["ocr_calls"]==2 and current["existing_layers_reused"]==16,(legacy,current)
-        print(json.dumps({"scope":"Fictional searchable OCR PDFs on this machine; not Render or real-world accuracy","pages":18,"previous_screening":legacy,"adaptive_screening":current,"external_ai_calls":0},indent=2))
+        assert legacy["ocr_calls"]==18 and current["ocr_calls"]==1 and current["existing_layers_reused"]==16,(legacy,current)
+        print(json.dumps({"scope":"Fictional searchable OCR PDFs on this machine; not Render or real-world accuracy","pages":18,"previous_screening":legacy,"adaptive_screening":current,"partial_image_only_content_note":"The mixed page contains a visible text heading, not the image-only receipt identifier. Default screening retains the heading and flags the page rather than rerunning OCR; use comprehensive OCR or inspect the original if the missing visual content matters.","external_ai_calls":0},indent=2))
 if __name__=="__main__":main()

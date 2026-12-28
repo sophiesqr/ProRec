@@ -570,7 +570,7 @@ class HybridTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),before)
             with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,sid,"page:99")
             with self.assertRaises(ValueError):inspect_source(root/"index.sqlite",records,"../secret","page:2")
-    def test_screening_reuses_existing_ocr_layer_but_not_visible_cover(self):
+    def test_screening_reuses_searchable_layers_and_flags_mixed_images(self):
         import fitz,ingest,tempfile,os
         from pathlib import Path
         from unittest.mock import patch
@@ -579,10 +579,10 @@ class HybridTest(unittest.TestCase):
             p=Path(td)/"fictional.pdf";fixture(p,searchable=2)
             with patch.dict(os.environ,{"PROREC_OCR_MODE":"screening"}),patch.object(ingest,"ocr",return_value="Fictional scanned text") as engine:
                 rows=[x for x in ingest.pdf_units(p,True,"eng") if not x[0].endswith("/layout")]
-            self.assertEqual([r[1] for r in rows],["existing-ocr-text-layer","existing-ocr-text-layer","ocr","native+ocr"])
-            self.assertEqual(engine.call_count,2)
+            self.assertEqual([r[1] for r in rows],["existing-ocr-text-layer","existing-ocr-text-layer","ocr","native-image-ocr-deferred"])
+            self.assertEqual(engine.call_count,1)
             self.assertTrue(all(r[2]=="review" for r in rows))
-            self.assertIn("SXR-101",rows[0][3])
+            self.assertIn("SXR-101",rows[0][3]);self.assertIn("Visible cover label",rows[-1][3])
             with patch.dict(os.environ,{"PROREC_OCR_MODE":"comprehensive"}),patch.object(ingest,"ocr",return_value="Fictional scanned text") as engine:
                 rows=list(ingest.pdf_units(p,True,"eng"))
             self.assertEqual(engine.call_count,4)

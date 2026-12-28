@@ -27,41 +27,27 @@ def ocr(image,lang):
     import pytesseract
     return pytesseract.image_to_string(image,lang=lang,timeout=90)
 
-def reusable_text_layer(page, native):
-    """Fast-screening candidates only; never a completeness certification.
-
-    A full-page scan with an existing invisible text layer is commonly a searchable
-    OCR PDF, even for a short receipt or sparse form. Reuse the text layer where
-    it has meaningful text; retain review status and never skip OCR for a page
-    with just a visible heading over a large image. Comprehensive mode is unchanged.
+def usable_text_layer(text):
+    """A searchable source is not required to meet a word-count threshold.
+    Replacement characters and private-use glyphs alone are not useful text.
     """
-    import fitz
-    text=native.strip()
-    words=re.findall(r"\b[^\W_]+\b",text)
-    if len(text)>=200 and len(re.findall(r"\b[^\W\d_]{2,}\b",text))>=30:
-        return "native-image-ocr-deferred"
-    if len(text)<12 or sum(c.isalnum() for c in text)<10 or len(words)<2 or "\ufffd" in text:
-        return None
+    return any(c.isalnum() for c in text or "")
+
+def reusable_text_layer(page, native):
+    """Use existing searchable text in default screening, regardless of length.
+    Image-bearing pages still receive a review flag: the text layer may not cover
+    every image, stamp, signature or other visual feature. Only explicit
+    comprehensive mode re-OCRs those pages. No hidden text is reconstructed.
+    """
+    if not usable_text_layer(native):return None
     try:
-        page_area=page.rect.get_area()
-        if not page_area:return None
-        image_areas=[(fitz.Rect(info["bbox"]) & page.rect).get_area()/page_area for info in page.get_image_info()]
-        if not image_areas:return None
-        if max(image_areas)>=.60:
-            trace=page.get_texttrace()
-            invisible=sum(sum(chr(c[0]).isalnum() for c in span["chars"] if 0<=c[0]<=0x10ffff) for span in trace if span.get("type")==3)
-            # The invisible layer must represent most of the actual extracted text;
-            # a watermark or page number alone cannot qualify a mixed scan.
-            alnum=sum(c.isalnum() for c in text)
-            if invisible>=10 and invisible>=.75*alnum:
-                return "existing-ocr-text-layer"
-        elif sum(image_areas)<=.04 and len(text)>=40 and len(words)>=5:
-            # Small graphics/stamps may still contain relevant visual evidence;
-            # every such reused page is explicitly flagged for review.
-            return "native-small-image-ocr-deferred"
+        if any((span.get("type")==3 or span.get("opacity",1)<=.05) and any(
+                0<=c[0]<=0x10ffff and chr(c[0]).isalnum() for c in span.get("chars",[]))
+                for span in page.get_texttrace()):
+            return "existing-ocr-text-layer"
     except (RuntimeError,ValueError,TypeError,KeyError,OverflowError):
         pass
-    return None
+    return "native-image-ocr-deferred"
 
 def pdf_units(p, enable_ocr, lang):
     import fitz
@@ -95,7 +81,7 @@ def pdf_units(p, enable_ocr, lang):
                     from pdf_layout_review import safe_masked_copy
                     with safe_masked_copy(doc,i-1,layout["text_mask_regions"]) as sanitized:
                         visible=sanitized[0];safe=visible.get_text(sort=True) or ""
-                        if enable_ocr and (visible.get_images(full=True) or len(safe.strip())<40):
+                        if enable_ocr and ((os.environ.get("PROREC_OCR_MODE")=="screening" and not usable_text_layer(safe)) or (os.environ.get("PROREC_OCR_MODE")!="screening" and (visible.get_images(full=True) or len(safe.strip())<40))):
                             try:
                                 scale=min(2,1800/max(visible.rect.width,visible.rect.height))
                                 pix=visible.get_pixmap(matrix=fitz.Matrix(scale,scale),colorspace=fitz.csRGB,alpha=False)
@@ -110,13 +96,17 @@ def pdf_units(p, enable_ocr, lang):
                 native=page.get_text(sort=True) or ''
                 # Low text and image-bearing pages are not automatically presumed complete.
                 images=bool(page.get_images(full=True))
-                if len(native.strip())>=40 and not images:
+                if len(native.strip())>=40 and not images and usable_text_layer(native):
                     yield loc,'native','ok',native; continue
-                # Fast screening is opt-in; retain review status for image-bearing pages.
-                if os.environ.get('PROREC_OCR_MODE') == 'screening' and images:
-                    reused=reusable_text_layer(page,native)
-                    if reused:
-                        yield loc,reused,'review',native; continue
+                # Searchable-first: do not OCR text-bearing pages just because their
+                # source text is short. Flag image content and sparse native text.
+                if os.environ.get('PROREC_OCR_MODE') == 'screening' and usable_text_layer(native):
+                    if images:
+                        reused=reusable_text_layer(page,native)
+                        if reused:
+                            yield loc,reused,'review',native; continue
+                    else:
+                        yield loc,'native-short-text','review',native; continue
                 if not enable_ocr:
                     yield loc,'native','review',native; continue
                 scale=min(2.5,3500/max(page.rect.width,page.rect.height))
@@ -169,7 +159,7 @@ def units(p, enable_ocr, lang):
                 except Exception as e: yield f'image:{i}','error','error',str(e)[:1000]
 
 def ingest(db,root,enable_ocr,lang):
-    profile=f'v2-layout-v3|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
+    profile=f'v2-layout-v4|ocr={enable_ocr}|lang={lang}|mode={os.environ.get("PROREC_OCR_MODE", "comprehensive")}'
     old=db.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     if old and old[0]!=str(root): raise ValueError('Database belongs to a different input folder; use a separate database per matter.')
     with db:
