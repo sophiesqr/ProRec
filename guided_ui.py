@@ -20,7 +20,7 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <p class="eyebrow">Public records intelligence • Guided preview</p>
 <h1>Investigate your records.</h1><p class="muted">Compare what was requested with what was produced. Discover gaps, relationships, discrepancies and source-cited follow-up questions.</p>
 <div class="choice"><button id="demo-open" class="secondary">Explore a fictional example</button><button id="resume-load" class="secondary">Resume a previous investigation</button></div>
-<div id="resume" class="card" hidden><h3>Previously extracted investigations</h3><label>Choose a run <select id="resume-jobs"></select></label><button id="resume-use">Continue</button><p id="resume-status" role="status"></p></div>
+<div id="resume" class="card" hidden><h3>Investigations in this browser session</h3><label>Choose a run <select id="resume-jobs"></select></label><button id="resume-use">Continue</button><p id="resume-status" role="status"></p></div>
 <div id="demo" class="card" hidden><span class="pill">Illustrative fictional case • no AI call</span><h2>Alder Bay waterfront maintenance investigation</h2>
 <p>Eight fictional records, six request items, a contract whose term may have expired, an invoice discrepancy, incomplete execution and acceptance evidence, a referenced voucher, and unresolved correspondence.</p>
 <div class="demo-stats"><div><strong>8</strong> supplied records</div><div><strong>6</strong> request items</div><div><strong>$1,800</strong> invoice above stated ceiling</div><div><strong>53</strong> checked source locators</div></div>
@@ -117,10 +117,11 @@ $("start").onclick=async()=>{
 
  }catch(e){if(created&&!staged){try{await api("/discard/"+created,{});job=prior||null;if(prior)sessionStorage.setItem("prorec-guided-job",prior);else sessionStorage.removeItem("prorec-guided-job");}catch(_){}}lockUpload(false);fail(e.message)}
 };
-$("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your previous investigation and originals remain unchanged."))return;try{await api("/discard/"+job,{});staged=false;$("discard").hidden=true;lockUpload(false);if(revisionParent){await returnToParent();return;}job=null;sessionStorage.removeItem("prorec-guided-job");$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";}catch(e){fail(e.message)}};
+$("discard").onclick=async()=>{if(!staged||!confirm("Discard these staged copies? Your previous investigation and originals remain unchanged."))return;try{await api("/discard/"+job,{});staged=false;$("discard").hidden=true;lockUpload(false);if(revisionParent){await returnToParent();return;}job=null;sessionStorage.removeItem("prorec-guided-job");$("upload-heading").textContent="1. Add your records";$("start").textContent="Review and extract records";$("start").hidden=false;$("upload-status").textContent="";}catch(e){fail(e.message)}};
 async function monitorExtraction(){
- const generation=++pollGeneration;step(2);$("review-card").hidden=false;$("progress").hidden=false;$("progress").removeAttribute("value");
- while(generation===pollGeneration){let s;try{s=await api("/status/"+job)}catch(e){fail("Status unavailable. Resume this investigation to check before restarting. "+e.message);return;}
+ const selected=job,generation=++pollGeneration;step(2);$("review-card").hidden=false;$("progress").hidden=false;$("progress").removeAttribute("value");
+ while(generation===pollGeneration&&job===selected){let s;try{s=await api("/status/"+selected)}catch(e){if(job===selected&&generation===pollGeneration){busy=false;fail("Status unavailable. Resume this investigation to check before restarting. "+e.message);}return;}
+ if(generation!==pollGeneration||job!==selected)return;
  $("review-summary").textContent=s.message||"Extracting and indexing your records…";$("upload-status").textContent=s.state==="queued"?"Extraction queued. AI has not started.":s.state==="ingesting"?"Extracting and indexing files. AI has not started.":s.state==="reporting"?"Building preliminary extraction review. AI has not started.":s.message||"Reviewing extraction…";
  if(s.state==="ingesting"&&s.progress&&Array.isArray(s.files)&&s.files.length){
   const q=s.progress,total=s.files.length,done=Math.min(total,q.files_finished||0);
@@ -132,8 +133,8 @@ async function monitorExtraction(){
  if(s.state==="discarded"){fail("This investigation was discarded.");return;}await sleep(1600);}
 }
 async function loadInventory(){
- step(2);$("review-card").hidden=false;$("progress").hidden=true;
- try{inventory=await api("/ai/inventory",{job_id:job})}catch(e){fail("No usable extraction inventory is available. "+e.message);return;}
+ const selected=job;step(2);$("review-card").hidden=false;$("progress").hidden=true;
+ try{const loaded=await api("/ai/inventory",{job_id:selected});if(job!==selected)return;inventory=loaded;}catch(e){if(job===selected)fail("No usable extraction inventory is available. "+e.message);return;}
  $("review-summary").textContent=inventory.length+" files indexed. Extraction has finished; AI analysis has not started. Confirmed upload categories are carried forward.";$("add-more-review").hidden=false;
  $("role-review").replaceChildren();let unknown=false;for(const d of inventory){
  const row=document.createElement("label");row.textContent=d.path+" ("+d.status+") ";const select=document.createElement("select");select.dataset.id=d.id;
@@ -147,7 +148,7 @@ async function loadInventory(){
 async function prepare(){
  clearError();prepared=null;focusPrepared=null;batchPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
  const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
- try{const p=await api("/ai/preflight",selection);$("plan").hidden=false;
+ try{const p=await api("/ai/preflight",selection);if(job!==selection.job_id)return;$("plan").hidden=false;
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
  prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n&&p.workflow_configured!==false&&(n===1||p.synthesis_configured!==false)?{...selection,mode:"full",approved_calls:n}:null;
  focusPrepared=focus&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"focused",approved_calls:1,focus}:null;
@@ -166,7 +167,7 @@ async function prepare(){
  if(focusPrepared)$("focus-summary").textContent="Focused initial review will analyze "+focus.selected_units+" of "+focus.total_units+" evidence units across "+focus.selected_files+" of "+focus.total_production_files+" production files. Omitted evidence remains indexed; this pass cannot establish global absence or completeness.";
  $("preliminary").href="/reports?run="+encodeURIComponent(job);$("prepare").hidden=true;
  $("access-details").open=!!prepared;updateRun();
- }catch(e){$("plan-summary").textContent="Preparation could not finish. Your records are not deleted.";fail(e.message);updateRun();}
+ }catch(e){if(job===selection.job_id){$("plan-summary").textContent="Preparation could not finish. Your records are not deleted.";fail(e.message);updateRun();}}
 }
 $("prepare").onclick=prepare;
 $("focus-option").onclick=()=>{if(!focusPrepared)return;const f=focusPrepared.focus;prepared={...focusPrepared};delete prepared.focus;$("plan-summary").textContent="Ready for limited focused AI review: 1 workflow call, "+f.selected_units+" of "+f.total_units+" original evidence units. This is not a complete investigation; excluded evidence may be responsive."; $("access-details").open=true;updateRun();};
@@ -178,13 +179,14 @@ function updateRun(){
 }
 $("secret").oninput=updateRun;$("consent").onchange=updateRun;
 $("run").onclick=async()=>{if(!prepared||!$("consent").checked)return;clearError();if(!confirm("Authorize up to "+prepared.approved_calls+" AI workflow calls and possible charges?"))return;
- const payload={...prepared,operator_secret:$("secret").value,consent:true};$("run").disabled=true;$("analysis-status").textContent="Submitting authorized investigation…";
- try{await api("/ai/execute",payload);$("secret").value="";prepared=null;await monitorAI();}
- catch(e){$("secret").value="";prepared=null;fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;}
+ const payload={...prepared,operator_secret:$("secret").value,consent:true};busy=true;$("run").disabled=true;$("analysis-status").textContent="Submitting authorized investigation…";
+ try{await api("/ai/execute",payload);busy=false;$("secret").value="";prepared=null;if(job===payload.job_id)await monitorAI();}
+ catch(e){busy=false;if(job===payload.job_id){$("secret").value="";prepared=null;fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;}}
 };
 async function monitorAI(){
- $("add-more-review").hidden=true;let generation=++pollGeneration;step(2);$("progress").hidden=false;
- while(generation===pollGeneration){let s;try{s=await api("/ai/status",{job_id:job})}catch(e){fail("Status unavailable. Check before retrying. "+e.message);$("check-status").hidden=false;return;}
+ $("add-more-review").hidden=true;const selected=job,generation=++pollGeneration;step(2);$("progress").hidden=false;
+ while(generation===pollGeneration&&job===selected){let s;try{s=await api("/ai/status",{job_id:selected})}catch(e){if(job===selected&&generation===pollGeneration){fail("Status unavailable. Check before retrying. "+e.message);$("check-status").hidden=false;}return;}
+ if(generation!==pollGeneration||job!==selected)return;
  $("analysis-status").textContent=({"batch analysis":"Reviewing the provided records…","reconciliation":"Reconciling the evidence…","source verification":"Checking source references…","limited cross-group synthesis":"Connecting related records across groups…"})[s.stage]||s.message||s.state;
  if(s.total_batches){$("progress").max=s.total_batches;$("progress").value=s.completed_batches||0;}else $("progress").removeAttribute("value");
  if(s.state==="complete"){$("progress").hidden=true;await showReport();return;}
@@ -241,7 +243,7 @@ function openDemo(){
  for(const record of ledger.fictional_source_records||[]){const panel=element("details"),source=element("pre",record.lines.map((line,i)=>(i+1)+"  "+line).join("\n"));source.className="original-record";panel.append(element("summary",record.file),source);target.append(panel);}
 }
 async function showReport(){
- try{const ledger=await api("/ai/result",{job_id:job});$("report-card").hidden=false;
+ const selected=job;try{const ledger=await api("/ai/result",{job_id:selected});if(job!==selected)return;$("report-card").hidden=false;
  const scope=ledger.global_report_candidate?(ledger.strict_extraction_coverage_gate===false?"Report generated from available evidence; some files or portions were excluded or flagged. Do not treat it as exhaustive.":"Report generated from supplied records. Completeness has not been independently verified."):(ledger.limited_cross_group_draft||{}).report?"This is a limited review of "+((ledger.limited_cross_group_draft||{}).coverage||{}).selected_units+" of "+((ledger.limited_cross_group_draft||{}).coverage||{}).total_units+" evidence units. Any missing or not-produced language refers only to the selected evidence, not the entire production." :ledger.batch_only_review?"All-batch reading: "+ledger.batch_only_review.reported_batches+" of "+ledger.batch_only_review.planned_batches+" batches reported; "+ledger.batch_only_review.reported_units+" of "+ledger.batch_only_review.production_units+" extracted units in successfully reported batches. No final synthesis or global absence conclusion.":"Only batch-local findings are available; no consolidated conclusion.";
  $("report-summary").textContent=scope+" Review original sources before relying on findings."+(ledger.focused_report_review?" This is a focused display. Full summaries and reconciliation are in the evidence workbook.":"");step(3);renderLedger(ledger);$("report-card").scrollIntoView({behavior:"smooth"});
  }catch(e){fail(e.message)}
@@ -251,9 +253,58 @@ async function download(kind){
 }
 $("word").onclick=()=>download("docx");$("pdf").onclick=()=>download("pdf");$("xlsx").onclick=()=>download("xlsx");$("html").onclick=()=>download("html");
 $("ledger").onclick=async()=>{try{const value=await api("/ai/result",{job_id:job});const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"})),a=element("a");a.href=url;a.download="ProRec-evidence-ledger.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e.message)}};
-$("resume-load").onclick=async()=>{clearError();$("resume").hidden=false;try{const jobs=await api("/ai/jobs",{});$("resume-jobs").replaceChildren();for(const j of jobs)$("resume-jobs").append(new Option((j.parent_revision?"Supplemental revision · ":"Original investigation · ")+j.id+" ("+j.files+" files)",j.id));$("resume-status").textContent=jobs.length?"Select a completed extraction.":"No completed investigations in this session."; }catch(e){fail(e.message)}};
-$("resume-use").onclick=async()=>{job=$("resume-jobs").value;if(!job)return;sessionStorage.setItem("prorec-guided-job",job);await resumeJob();};
-async function resumeJob(){try{const s=await api("/ai/status",{job_id:job});$("upload-card").hidden=true;$("review-card").hidden=false;if(s.state==="complete"){await showReport();return;}if(s.state==="running"){await monitorAI();return;}await loadInventory();}catch(e){try{const s=await api("/status/"+job);if(["queued","ingesting","reporting"].includes(s.state)){await monitorExtraction();return;}if(s.state==="complete"||s.state==="failed"){await loadInventory();return;}}catch(_){}sessionStorage.removeItem("prorec-guided-job");job=null;fail("Unable to resume the previous session. Start a new investigation if necessary.");}}
+function resumeLabel(j){
+ const state=j.ai_state==="running"?"AI analysis running":j.ai_state==="complete"?"Report ready":j.ai_state==="failed"?"AI analysis did not complete":
+  j.state==="uploading"?(j.upload_in_progress?"Upload in progress":j.staged_ready?"Uploads ready for extraction":"Unfinished upload"):
+  j.state==="queued"?"Extraction queued":j.state==="ingesting"?"Extracting records":j.state==="reporting"?"Building extraction review":j.state==="complete"?"Ready for AI":j.state==="failed"?"Extraction needs review":j.state;
+ return (j.parent_revision?"Supplemental · ":"Original · ")+state+" · "+j.files+" files · "+j.id;
+}
+$("resume-load").onclick=async()=>{
+ clearError();$("resume").hidden=false;
+ try{const jobs=await api("/guided/jobs",{});$("resume-jobs").replaceChildren();
+ for(const j of jobs)$("resume-jobs").append(new Option(resumeLabel(j),j.id));
+ $("resume-use").disabled=!jobs.length;$("resume-status").textContent=jobs.length?"Select any investigation in this session; continuing an active run does not start another AI call.":"No investigations remain in this browser session.";
+ }catch(e){fail("Unable to list investigations: "+e.message);}
+};
+$("resume-use").onclick=async()=>{
+ if(busy){fail("Wait for the current upload or extraction before switching investigations.");return;}
+ const chosen=$("resume-jobs").value;if(!chosen)return;job=chosen;sessionStorage.setItem("prorec-guided-job",job);await resumeJob();
+};
+async function resumeJob(){
+ const selected=job;pollGeneration++;prepared=null;focusPrepared=null;batchPrepared=null;staged=false;revisionParent=null;clearError();
+ $("report-card").hidden=true;$("plan").hidden=true;$("review-card").hidden=true;$("role-review").replaceChildren();$("analysis-status").textContent="";$("check-status").hidden=true;$("add-more-review").hidden=true;$("secret").value="";$("consent").checked=false;updateRun();
+ try{
+  const s=await api("/status/"+selected);if(job!==selected)return;
+  if(["queued","ingesting","reporting"].includes(s.state)){
+   busy=true;$("upload-card").hidden=true;$("resume").hidden=true;await monitorExtraction();return;
+  }
+  if(s.state==="uploading"){
+   const meta=s.resume||{};revisionParent=meta.parent_revision||null;
+   $("upload-card").hidden=false;$("upload-heading").textContent="1. Resume staged upload";
+   $("start").hidden=false;$("cancel-supplement").hidden=true;lockUpload(true);busy=false;
+   $("discard").hidden=!!meta.upload_in_progress;$("start").disabled=!meta.staged_ready||!!meta.upload_in_progress;
+   staged=!meta.upload_in_progress;
+   if(meta.upload_in_progress){$("upload-status").textContent="An upload is still in progress. Wait or return to the original tab; then select this investigation again. No files were discarded.";return;}
+   const rejects=Object.entries(meta.rejected_uploads||{}).map(([name,reason])=>name+": "+reason);
+   $("file-total").textContent=(s.files||[]).length+" accepted files retained in this session.";
+   if(meta.staged_ready){$("start").textContent=rejects.length?"Continue without "+rejects.length+" rejected file"+(rejects.length===1?"":"s"):"Start extraction using retained uploads";$("upload-status").textContent=(rejects.length?"Excluded uploads: "+rejects.join("; ")+". ":"")+"Your categorized uploads are retained. Click to start extraction; no files will be uploaded again.";}
+   else{$("start").textContent="Unfinished upload";$("upload-status").textContent="The upload stopped before categories were confirmed. Accepted files are retained, but extraction cannot start safely. Discard this unfinished attempt only if you choose to start again.";}
+   step(1);return;
+  }
+  if(s.state!=="complete"&&s.state!=="failed")throw Error("This investigation is no longer resumable.");
+  busy=false;$("upload-card").hidden=true;$("review-card").hidden=false;$("resume").hidden=true;
+  let ai;try{ai=await api("/ai/status",{job_id:selected})}catch(e){if(s.state==="failed"){await loadInventory();return;}throw e;}
+  if(job!==selected)return;
+  if(ai.state==="complete"){await showReport();return;}
+  if(ai.state==="running"){await monitorAI();return;}
+  if(ai.state==="failed"){step(2);$("review-summary").textContent="Extraction retained. The AI analysis did not complete; no automatic retry. Check provider usage and result status before authorizing another run.";$("check-status").hidden=false;return;}
+  await loadInventory();
+ }catch(e){
+  if(job!==selected)return;busy=false;
+  if(e.status===403||e.status===404||/Unknown investigation in this session|no longer resumable/i.test(e.message)){sessionStorage.removeItem("prorec-guided-job");job=null;lockUpload(false);$("upload-card").hidden=false;}
+  fail("Unable to resume: "+e.message+". Check the investigations list before starting or uploading again.");
+ }
+}
 $("delete").onclick=async()=>{if(!confirm("Delete all local temporary records and reports for this session? Download reports first."))return;try{await api("/session/delete",{confirm_delete:true});sessionStorage.removeItem("prorec-guided-job");window.location.reload();}catch(e){fail(e.message);}};
 const prior=sessionStorage.getItem("prorec-guided-job");if(prior){job=prior;resumeJob();}
 </script></body></html>'''

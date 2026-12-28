@@ -145,6 +145,9 @@ class CloudIntegration(unittest.TestCase):
                     self.assertEqual(s,expected,b[:2000])
                     return b
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie)[0],403)
+                self.assertEqual(call("/guided/jobs",{},cookie=cookie)[0],403)
+                self.assertEqual(call("/guided/jobs",{},cookie=cookie,token=token,extra={"Origin":"https://other.invalid"})[0],403)
+
                 self.assertEqual(call("/ai/jobs",{},cookie=cookie,token=token,extra={"Origin":"https://other.invalid"})[0],403)
                 # Abandoned staging attempts must not consume the five-job quota.
                 for _ in range(7):
@@ -154,6 +157,10 @@ class CloudIntegration(unittest.TestCase):
                     post("/discard/"+abandoned,{})
                     self.assertFalse(abandoned_root.exists())
                 jid=json.loads(post("/new",{"mode":"mixed","confirmed":True}))["id"]
+                initial=json.loads(post("/guided/jobs",{}))
+                self.assertEqual([j["id"] for j in initial],[jid]);self.assertEqual(initial[0]["state"],"uploading");self.assertFalse(initial[0]["staged_ready"])
+                self.assertEqual(json.loads(post("/ai/jobs",{})),[])
+
                 uploads=[("request.txt",b"SYNTHETIC ONLY. Fictional Alder Lantern Records Bureau. Request SYN-R-1: provide contract SYN-C-1."),("contract.txt",b"SYNTHETIC ONLY. Fictional Violet Compass Works contract SYN-C-1 for 1200 fictional dollars.")]
                 if partial:
                     import fitz
@@ -166,6 +173,9 @@ class CloudIntegration(unittest.TestCase):
                     s,h,b=call("/upload/"+jid,data,cookie=cookie,token=token,raw=True,extra={"X-File-Name":name})
                     self.assertEqual(s,200,b)
                 post("/categories/"+jid,{name:"request" if name=="request.txt" else "production" for name,_ in uploads})
+                staged=json.loads(post("/guided/jobs",{}))[0]
+                self.assertTrue(staged["staged_ready"]);self.assertEqual(staged["files"],len(uploads));self.assertFalse(model.called)
+
                 # A busy slot leaves the exact staged job and category manifest intact.
                 self.assertTrue(cloud.analysis_slot.acquire(blocking=False))
                 try:

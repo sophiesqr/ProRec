@@ -230,8 +230,22 @@ class CloudWorkspace(prorec.base.Workspace):
         finally:
             analysis_slot.release()
 
+    def guided_resume_summary(self, job):
+        """Session-local metadata for explicit resume; no source text or secret."""
+        state=job["state"]
+        categories=job["folder"]/"input_categories.json"
+        ready=(state=="uploading" and not job.get("uploading_file") and
+               bool(job["files"]) and categories.is_file() and not categories.is_symlink())
+        return {"id":job["id"],"files":len(job["files"]),"state":state,
+                "ai_state":job.get("ai_status",{}).get("state","idle"),
+                "parent_revision":job.get("parent_revision"),
+                "staged_ready":bool(ready),"upload_in_progress":bool(job.get("uploading_file"))}
+
     def status(self, jid):
         result = super().status(jid)
+        with self.lock:
+            current=self.get(jid)
+            result["resume"]=dict(self.guided_resume_summary(current),rejected_uploads=dict(current.get("rejected_uploads",{})))
         if result.get("state") == "failed":
             job = self.get(jid)
             if job["db"].is_file():
@@ -507,7 +521,7 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
+                if path not in ("/guided/jobs", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -535,6 +549,9 @@ class Gateway(BaseHTTPRequestHandler):
                     if path=="/ai/deadline":
                         from louisiana_deadlines import calculate_from_payload
                         return inner.js(200,calculate_from_payload(payload))
+                    if path=="/guided/jobs":
+                        with workspace.lock:
+                            return inner.js(200,[workspace.guided_resume_summary(j) for j in reversed(list(workspace.jobs.values())) if j["state"]!="discarded"])
                     if path=="/ai/jobs":
                         with workspace.lock:
                             return inner.js(200,[{"id":j["id"],"files":len(j["files"]),"parent_revision":j.get("parent_revision")} for j in workspace.jobs.values() if j["state"] in ("complete","failed") and j["db"].is_file()])

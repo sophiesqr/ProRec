@@ -300,7 +300,7 @@ class BrowserUI(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td,patch.object(cloud,"HOST",host),patch.object(cloud,"ORIGIN",origin),patch.object(cloud,"ai_guard",ExecutionGuard(1)),patch.dict(os.environ,{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only","PROREC_OPERATOR_SECRET":"x"*32}),patch.object(DifyClient,"_call",side_effect=AssertionError("External network forbidden")),patch.object(DifyClient,"reconcile",autospec=True,side_effect=synthetic_result) as model,sync_playwright() as p:
                 records=create_fixture(Path(td))
                 browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
-                page=browser.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                context=browser.new_context();page=context.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.goto(origin+"/guided")
                 page.locator("#request-files").set_input_files(str(records/"01-request.txt"))
                 mislabeled=Path(td)/"23-wrong-format.pdf";mislabeled.write_bytes(b"Not actually a PDF")
@@ -308,6 +308,17 @@ class BrowserUI(unittest.TestCase):
                 page.locator("#public-only").check()
                 page.locator("#start").click()
                 expect(page.locator("#start")).to_have_text("Continue without 1 rejected file",timeout=60000)
+                expect(page.locator("#upload-status")).to_contain_text("23-wrong-format.pdf")
+                self.assertFalse(model.called)
+                # Close the original tab before acknowledging excluded upload.
+                # A new tab in the same cookie session enumerates the staged run.
+                second=page.context.new_page();second.on("pageerror",lambda e:errors.append(str(e)))
+                page.close();page=second;page.goto(origin+"/guided")
+                page.locator("#resume-load").click()
+                expect(page.locator("#resume-jobs option")).to_have_count(1)
+                expect(page.locator("#resume-jobs option")).to_contain_text("Uploads ready for extraction")
+                page.locator("#resume-use").click()
+                expect(page.locator("#start")).to_have_text("Continue without 1 rejected file")
                 expect(page.locator("#upload-status")).to_contain_text("23-wrong-format.pdf")
                 self.assertFalse(model.called)
                 page.locator("#start").click()
@@ -332,6 +343,29 @@ class BrowserUI(unittest.TestCase):
             server.shutdown();server.server_close();thread.join(timeout=5)
             for session in list(cloud.sessions.values()):shutil.rmtree(session["workspace"].root,ignore_errors=True)
             cloud.sessions.clear()
+
+    def test_reopened_browser_resumes_active_extraction_and_ai_without_new_calls(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();calls=[];phase={"state":"ingesting"}
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1];calls.append(path)
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/guided/jobs":route.fulfill(json=[{"id":"SYN-RESUME","files":2,"state":"ingesting","ai_state":"idle"}])
+                elif path=="/status/SYN-RESUME":route.fulfill(json={"state":phase["state"],"files":["r.txt","p.pdf"],"progress":{"files_finished":1,"stored_units":4}})
+                elif path=="/ai/status":route.fulfill(json={"state":"running","stage":"batch analysis","completed_batches":1,"total_batches":3})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided");page.locator("#resume-load").click()
+            expect(page.locator("#resume-jobs option")).to_contain_text("Extracting records")
+            page.locator("#resume-use").click();expect(page.locator("#review-summary")).to_contain_text("1 of 2 files processed")
+            self.assertNotIn("/ai/execute",calls);self.assertNotIn("/new",calls)
+            phase["state"]="complete"
+            # New tab/reload auto-resumes the saved ID; status says AI is already active.
+            page.reload();expect(page.locator("#analysis-status")).to_contain_text("Reviewing the provided records")
+            expect(page.locator("#progress")).to_have_attribute("max","3")
+            self.assertNotIn("/ai/execute",calls);self.assertNotIn("/new",calls)
+            browser.close()
 
     def test_guided_shows_real_extraction_counts(self):
         from guided_ui import guided_html
