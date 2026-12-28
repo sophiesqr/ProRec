@@ -38,4 +38,16 @@ NOT RUN. This protocol does not establish application performance.
 Previously listed 10-page microbenchmark timings have no reproducible run log available for independent verification. Withdraw those numbers from performance claims until rerun.
 
 ### Native PDF benchmark
-Run `python benchmark_hybrid.py --sizes 10 100 500 --repeats 3` or use the Native PDF scale benchmark GitHub Actions workflow. Each workload contains three native-text pages per unique synthetic PDF, including one request document. It verifies identifiers against their actual source page and measures ingestion, batch planning, retrieval and statutory issue spotting. Raw JSON measurements are printed in the workflow log. No live AI calls, browser upload, scanned-page OCR, report export, or Render hardware performance is measured. Linux peak RSS figures are separate self/child high-water marks, not combined process-tree memory and not isolated per repeat. Results pending.
+Run `python benchmark_hybrid.py --sizes 10 100 500 --repeats 3` or use the Native PDF scale benchmark GitHub Actions workflow. Each workload contains three native-text pages per unique synthetic PDF, including one request document. It verifies identifiers against their actual source page and measures ingestion, batch planning, retrieval and statutory issue spotting. Raw JSON measurements are printed in the workflow log. No live AI calls, browser upload, scanned-page OCR, report export, or Render hardware performance is measured. Linux peak RSS figures are separate self/child high-water marks, not combined process-tree memory and not isolated per repeat. Results recorded below.
+
+### Measured baseline — 2026-12-28
+
+GitHub Actions [run 52351407305](https://github.com/sophiesqr/ProRec/actions/runs/52351407305), commit `8c83a10f0212e5337032bf656a90730fd51b5581`. Linux Azure runner, four reported CPUs, Python 3.12.16. Three trials per workload. All assertions passed; no external workflow calls.
+
+| Documents | Pages | Ingestion seconds (three trials) | Median planning seconds | Median index/retrieval/screen seconds | Recovered IDs per trial | Batches |
+|---:|---:|---|---:|---:|---:|---:|
+| 10 | 30 | 0.199 / 0.670 / 0.436 | 0.002 | 0.004 | 30/30 | 1 |
+| 100 | 300 | 0.611 / 0.592 / 0.614 | 0.125 | 0.146 | 300/300 | 1 |
+| 500 | 1500 | 2.400 / 2.312 / 2.340 | 0.652 | 1.289 | 1500/1500 | 5 |
+
+500-document corpus approximately 1.11 MB. All 1497 production units planned; targeted synthesis selection included 321 and omitted 1176. Selection is not exhaustive, and no global absence or fulfillment claim is supported by retrieval alone. Peak reported self RSS 88080 KiB and child RSS 87228 KiB across the run; these are separate high-water marks, not combined memory. These results are not a benchmark of full investigations, OCR, AI accuracy, Render, browser uploads, or report export. Formal production release protocol remains incomplete.
