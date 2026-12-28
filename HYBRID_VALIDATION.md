@@ -1,0 +1,18 @@
+# Hybrid validation record
+
+## Live synthetic workflow checks
+
+User-provided Render terminal results, manually reviewed; not independently rerun.
+
+| Test | Workflow seconds | Total tokens | Result |
+|---|---:|---:|---|
+| Original reconciliation, SYN-REQ-001 | 17.163676349213347 | 10915 | Structural pass; missing invoice correctly identified |
+| Global synthesis, SYN-R-002 | 16.092274126131088 | 3883 | Structural pass; both records correctly identified |
+
+Synthesis run ID: `9131a8c2-6935-451c-a4d7-08e1ef208c97`.
+
+Two earlier synthesis attempts failed structural validation. Inspection of the second report showed appropriate substantive reconciliation but incorrect headings and missing termination marker. Appending exact formatting requirements to the USER prompt preceded the successful run. Root cause of the earlier missing instructions is not established.
+
+The successful synthesis used simulated batch findings and two original synthetic record excerpts, not actual upstream batch executions. Manual review confirmed record presence, cross-batch reconciliation, matching amounts, no unsupported payment or legal conclusions, source identifiers, and required report structure. The Fully Produced label is qualified by supplied-excerpt scope; original document completeness remains unverified. No independent automated citation check was run on this report.
+
+These are small smoke tests, not scalability benchmarks or general accuracy estimates. Full pipeline execution, large-input synthesis, data retention review, spending controls, browser integration, and export reliability remain unverified.
