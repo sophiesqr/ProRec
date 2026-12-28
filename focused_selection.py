@@ -7,7 +7,9 @@ def focused_plan(full,budget=MAX_BYTES):
     if not original:return None
     requests=full["requests"]
     query=" ".join(e.text for e in requests)
-    chosen_result=retrieve(query,original,budget=budget,request_queries=[e.text for e in requests[:100]])
+    from request_item_review import numbered_items
+    item_queries=[item["text"] for item in numbered_items(requests)]
+    chosen_result=retrieve(query,original,budget=budget,request_queries=(item_queries+[e.text for e in requests])[:200],diversify_sources=True)
     chosen=list(chosen_result["evidence"])
     # Generic request wording can provide no useful lexical matches. In a limited
     # initial review, use a bounded per-file sample, not a claim of relevance.
@@ -26,7 +28,7 @@ def focused_plan(full,budget=MAX_BYTES):
                "selected_sources":selected,"omitted_sources":omitted,
                "selected_files":len({x["source_id"] for x in selected}),
                "total_production_files":len({e.source_id for e in original}),
-               "exhaustive":False,
-               "scope":"Initial prioritized evidence review only. Selection uses lexical/identifier retrieval or bounded per-file sampling; relevant evidence may be omitted. No global absence, fulfillment, or compliance findings."}
+               "exhaustive":False,"source_sample_units":chosen_result["manifest"].get("source_sample_units",0),
+               "scope":"Initial prioritized evidence review only. Selection uses lexical/identifier retrieval, numbered-request candidates and bounded per-file sampling; relevant evidence may be omitted. No global absence, fulfillment, or compliance findings."}
     manifest=dict(full["manifest"],planned_units=len(chosen),batch_count=1,focused_selection=selection)
     return dict(full,batches=[chosen],manifest=manifest,focus_selection=selection)

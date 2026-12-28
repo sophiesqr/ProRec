@@ -70,6 +70,9 @@ def evidence_workbook(ledger):
     for title,key in [("Underlying events","underlying_events"),("Records request timeline","records_investigation"),("Other dates","dates_for_review")]:
         add_sheet(title,["Date","Original date text","Event candidate","Source file","Source ID","Locator","Source context","Status"],
             ([r.get("date"),r.get("date_text"),r.get("event"),names.get(r.get("source_id")),r.get("source_id"),r.get("locator"),r.get("context"),r.get("status")] for r in timeline.get(key,[])),[18,21,42,36,30,18,85,48])
+    request_review=ledger.get("request_item_review") or {}
+    add_sheet("Numbered request candidates",["Request source","Source ID","Locator","Original marker","Extracted item wording","Lexical candidate units","Top candidate sources and locators","Review qualification"],
+        ([names.get(r["source_id"]),r["source_id"],r["locator"],r["marker"],r["text"],r.get("lexical_candidate_count",0),"; ".join((names.get(ref["source_id"]) or ref["source_id"])+" · "+ref["locator"] for ref in r.get("candidate_locations",[])),request_review.get("scope")] for r in request_review.get("items",[])),[38,30,20,15,95,20,95,70])
     add_sheet("Visual-page review",["Candidate","Source file","Source ID","Page","Region locator","Observation","Bounding rectangle","Qualification"],
         ([r["kind"],names.get(r["source_id"]),r["source_id"],r["locator"],r["layout_locator"],r["observation"],r["bbox"],r["qualification"]] for r in (ledger.get("pdf_layout_review") or {}).get("observations",[])),[35,40,30,18,23,75,30,80])
     discovery=ledger.get("discovery_inventory") or {}

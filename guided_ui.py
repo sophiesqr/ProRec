@@ -40,7 +40,7 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <p id="upload-status" role="status"></p></section>
 <section id="review-card" class="card" hidden><h2>2. Review and analyze</h2><p id="review-summary" role="status"></p><progress id="progress" hidden></progress>
 <div id="role-review"></div><button id="prepare" class="secondary" hidden>Confirm document roles</button> <button id="add-more-review" class="secondary" hidden>Add supplemental records</button>
-<div id="plan" hidden><p id="plan-summary" class="notice"></p><button id="focus-option" class="secondary" hidden>Use focused initial review (1 AI call)</button><p id="focus-summary" class="muted small" hidden></p>
+<div id="plan" hidden><p id="plan-summary" class="notice"></p><button id="focus-option" class="secondary" hidden>Use focused initial review (1 AI call)</button> <button id="batch-option" class="secondary" hidden>Read every batch (no final AI synthesis)</button><p id="focus-summary" class="muted small" hidden></p>
 <details id="access-details"><summary>Authorized AI analysis</summary><p>Enter your private ProRec access code to run live AI. The code is not a provider API key.</p>
 <label>AI access code <input id="secret" type="password" autocomplete="off"></label>
 <label><input id="consent" type="checkbox"> I authorize sending the selected public, non-sensitive evidence to the AI service and understand possible charges.</label>
@@ -50,7 +50,7 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="xlsx" class="secondary">Download evidence workbook</button><button id="html" class="secondary">Download clickable verification report</button><button id="ledger" class="secondary">Download JSON ledger</button><button id="add-more" class="secondary">Add supplemental records</button></div><section id="gaps"></section><article id="report"></article><div id="details"></div></section>
 <p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity (typically one hour in this alpha); download your reports before leaving. Local deletion does not erase external AI-provider data.</p><p class="muted small">__BUILD_CAPTION__</p></main>
 <script>
-"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,focusPrepared=null,inventory=[],pollGeneration=0,revisionParent=null;
+"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,focusPrepared=null,batchPrepared=null,inventory=[],pollGeneration=0,revisionParent=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fail(message){$("error").hidden=false;$("error").textContent=message}
 function clearError(){$("error").hidden=true;$("error").textContent=""}
@@ -145,20 +145,24 @@ async function loadInventory(){
  if(!unknown)await prepare();
 }
 async function prepare(){
- clearError();prepared=null;focusPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
+ clearError();prepared=null;focusPrepared=null;batchPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
  const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
  try{const p=await api("/ai/preflight",selection);$("plan").hidden=false;
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
  prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n&&p.workflow_configured!==false&&(n===1||p.synthesis_configured!==false)?{...selection,mode:"full",approved_calls:n}:null;
  focusPrepared=focus&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"focused",approved_calls:1,focus}:null;
+ const batchCalls=p.batch_only_workflow_calls;
+ batchPrepared=batchCalls&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"batch_only",approved_calls:batchCalls}:null;
+ if(!prepared&&batchPrepared)prepared={...batchPrepared};
  const rejected=p.manifest?.rejected_uploads||{};const omitted=Object.entries(rejected).map(([name,reason])=>name+": "+reason);
  const issue=(omitted.length?"Excluded before extraction: "+omitted.join("; ")+". ":"")+(p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ");
- if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+(p.large_full_review?" (all "+batches+" production batches, then a limited final synthesis).":".")+" No AI calls have been made. Enter your access code and authorize the review below.";
+ if(prepared?.mode==="batch_only")$("plan-summary").textContent=issue+"Ready for all-batch AI reading: "+batchCalls+" workflow calls. Every eligible extracted production batch will be sent once; separate drafts, no final AI synthesis. No AI calls made.";
+ else if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+(p.large_full_review?" (all "+batches+" production batches, then a limited final synthesis).":".")+" No AI calls have been made. Enter your access code and authorize the review below.";
  else if(p.workflow_configured===false)$("plan-summary").textContent="Live AI is not configured on this service. Your extracted records remain available; no AI calls made.";
  else if(n>1&&p.synthesis_configured===false&&focusPrepared)$("plan-summary").textContent="The full review needs multi-batch synthesis configuration. A one-call focused initial review is available; your uploads remain intact.";
  else if(!p.within_batch_call_limit&&batches>29)$("plan-summary").textContent=issue+"Full review requires "+batches+" production batches, above the current 29-batch limit. Choose a limited focused review of selected evidence below; your uploads are retained.";
  else $("plan-summary").textContent=issue+"AI analysis is not ready: confirm the request and production roles and usable extracted text. Planned batches: "+(batches??"unknown")+". No AI calls made.";
- $("focus-option").hidden=!focusPrepared;$("focus-summary").hidden=!focusPrepared;
+ $("batch-option").hidden=!batchPrepared;$("focus-option").hidden=!focusPrepared;$("focus-summary").hidden=!focusPrepared;
  if(focusPrepared)$("focus-summary").textContent="Focused initial review will analyze "+focus.selected_units+" of "+focus.total_units+" evidence units across "+focus.selected_files+" of "+focus.total_production_files+" production files. Omitted evidence remains indexed; this pass cannot establish global absence or completeness.";
  $("preliminary").href="/reports?run="+encodeURIComponent(job);$("prepare").hidden=true;
  $("access-details").open=!!prepared;updateRun();
@@ -166,6 +170,7 @@ async function prepare(){
 }
 $("prepare").onclick=prepare;
 $("focus-option").onclick=()=>{if(!focusPrepared)return;const f=focusPrepared.focus;prepared={...focusPrepared};delete prepared.focus;$("plan-summary").textContent="Ready for limited focused AI review: 1 workflow call, "+f.selected_units+" of "+f.total_units+" original evidence units. This is not a complete investigation; excluded evidence may be responsive."; $("access-details").open=true;updateRun();};
+$("batch-option").onclick=()=>{if(!batchPrepared)return;prepared={...batchPrepared};$("plan-summary").textContent="Ready for all-batch AI reading: "+prepared.approved_calls+" workflow calls. Every eligible batch is read once; no final AI synthesis or global absence conclusion. No AI calls have been made.";$("access-details").open=true;updateRun();};
 function updateRun(){
  const hasCode=$("secret").value.length>0,consent=$("consent").checked;
  $("run").disabled=!(prepared&&hasCode&&consent);
@@ -195,7 +200,7 @@ function renderMarkdown(target,text,names,support){
  const head=/^#{1,6}\s+/.test(line),p=element(head?"h3":"p");inline(p,line.replace(/^#{1,6}\s+/,"").replace(/^[-*]\s+/,"• "));target.append(p);}
 }
 function renderLedger(ledger,prefix="",offlineFetch=null){
- const $=id=>document.getElementById(prefix+id);const draft=ledger.focused_display_draft||ledger.global_report_candidate||(ledger.limited_cross_group_draft||{}).report||ledger.fallback_report||"No consolidated draft is available.";
+ const $=id=>document.getElementById(prefix+id);const draft=ledger.focused_display_draft||ledger.qualified_display_draft||ledger.global_report_candidate||(ledger.limited_cross_group_draft||{}).report||ledger.fallback_report||"No consolidated draft is available.";
  $("report").replaceChildren();$("details").replaceChildren();$("gaps").replaceChildren();
  const names=Object.fromEntries((ledger.manifest&&ledger.manifest.documents||[]).map(d=>[d.id,d.path]));const alias=text=>Object.entries(names).reduce((s,[id,name])=>s.split(id).join(name),String(text||""));
  const sourceJob=prefix==="demo-"||offlineFetch?null:job;
@@ -206,6 +211,7 @@ function renderLedger(ledger,prefix="",offlineFetch=null){
   const text=record.lines[Number(m[1])-1],matches=!!quote&&text.includes(quote);
   return {kind:"extracted_unit",text,quote_matches_extracted_text:matches,highlight_status:matches?"Exact wording found in fictional source.":quote?"Exact wording not found; showing the cited line.":"Original fictional line; enter exact text if desired.",scope:"Illustrative records only."};
  }));
+ const itemReview=ledger.request_item_review||{};if(itemReview.candidate_count){const note=element("div");note.className="notice";note.append(element("strong","Item-level reconciliation check"),element("p",itemReview.candidate_count+" explicitly numbered request candidates detected; "+itemReview.model_reconciliation_rows+" model rows. "+itemReview.status),element("p",itemReview.scope),element("p","Open the Numbered request candidates sheet for the detailed checklist."));$("gaps").append(note);}
  const gaps=ledger.production_gap_review;if(gaps&&!gaps.unparsed){$("gaps").append(element("h3","Production gaps and follow-up checklist"),element("p",gaps.scope));const chart=element("div");const max=Math.max(1,...gaps.groups.map(g=>g.items.length));for(const g of gaps.groups){const bar=element("div");bar.className="gap-meter "+g.level;const count=element("div",String(g.items.length));count.className="bar";count.style.width=(100*g.items.length/max)+"%";bar.append(element("span",g.title),count);chart.append(bar);} $("gaps").append(chart);for(const group of gaps.groups){const block=element("section");block.className="gap-group "+group.level;block.append(element("h4",group.title));for(const item of group.items.slice(0,ledger.focused_report_review?12:group.items.length)){const row=element("div");const citations=element("small");support.append(citations,item.citations);row.append(element("strong","Request "+item.item+": "+alias(item.requested)),element("p",alias(item.gap)),element("p",alias(item.question)),citations);if(item.qualification)row.append(element("p",item.qualification));block.append(row);} if(ledger.focused_report_review&&group.items.length>12)block.append(element("p",(group.items.length-12)+" further entries are in the evidence workbook."));$("gaps").append(block);}}
  let display=draft;for(const issue of ledger.status_consistency_review||[]){const cells=issue.row.trim().slice(1,-1).split(/\|(?![^\[]*\])/).map(x=>x.trim());cells[issue.status_column]="**"+issue.display_status+"**";display=display.replace(issue.row,"| "+cells.join(" | ")+" |");const item=String(issue.request_item).replace(/[^0-9A-Za-z._-]/g,"");if(item){const esc=item.replace(/[.*+?^$${}()|[\]\\]/g,"\\$&");const pat=new RegExp("(^[ \\t]*[-*]?[ \\t]*(?:\\*\\*)?Request[ \\t]+"+esc+"\\b[^:\\n]*:[ \\t]*(?:\\*\\*)?[ \\t]*)(?:\\*\\*)?PARTIALLY PRODUCED([.!])?(?:\\*\\*)?","gim");display=display.replace(pat,(_,prefix,punct)=>prefix+"**"+issue.display_status+"**"+(punct||""));}}
  renderMarkdown($("report"),display.replace(/\*\*fully produced([.!])?\*\*/gi,"**Record identified; completeness unverified$1**"),names,support);
@@ -236,7 +242,7 @@ function openDemo(){
 }
 async function showReport(){
  try{const ledger=await api("/ai/result",{job_id:job});$("report-card").hidden=false;
- const scope=ledger.global_report_candidate?(ledger.strict_extraction_coverage_gate===false?"Report generated from available evidence; some files or portions were excluded or flagged. Do not treat it as exhaustive.":"Report generated from supplied records. Completeness has not been independently verified."):(ledger.limited_cross_group_draft||{}).report?"This report is limited to the selected original evidence. Do not treat it as exhaustive.":"Only batch-local findings are available; no consolidated conclusion.";
+ const scope=ledger.global_report_candidate?(ledger.strict_extraction_coverage_gate===false?"Report generated from available evidence; some files or portions were excluded or flagged. Do not treat it as exhaustive.":"Report generated from supplied records. Completeness has not been independently verified."):(ledger.limited_cross_group_draft||{}).report?"This is a limited review of "+((ledger.limited_cross_group_draft||{}).coverage||{}).selected_units+" of "+((ledger.limited_cross_group_draft||{}).coverage||{}).total_units+" evidence units. Any missing or not-produced language refers only to the selected evidence, not the entire production." :ledger.batch_only_review?"All-batch reading: "+ledger.batch_only_review.reported_batches+" of "+ledger.batch_only_review.planned_batches+" batches reported; "+ledger.batch_only_review.reported_units+" of "+ledger.batch_only_review.production_units+" extracted units in successfully reported batches. No final synthesis or global absence conclusion.":"Only batch-local findings are available; no consolidated conclusion.";
  $("report-summary").textContent=scope+" Review original sources before relying on findings."+(ledger.focused_report_review?" This is a focused display. Full summaries and reconciliation are in the evidence workbook.":"");step(3);renderLedger(ledger);$("report-card").scrollIntoView({behavior:"smooth"});
  }catch(e){fail(e.message)}
 }

@@ -327,6 +327,63 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(len(result["dates_for_review"]),4)
         self.assertTrue(all("settlement unverified" in row["event"] for row in result["underlying_events"]))
 
+    def test_requested_date_range_is_not_confused_with_production_date(self):
+        from dify_backend import Evidence
+        from event_timelines import timelines
+        text="Any fictional documents created or transmitted between, or applicable for any period between, January 1, 2010, to August 31, 2027, referencing a maintenance order."
+        req=Evidence("SYN-R","paragraph:1",text)
+        copy=Evidence("SYN-P","page:1",text)
+        event=Evidence("SYN-P2","line:1","Production sent 2027-02-10")
+        result=timelines([req],[copy,event],{"documents":[{"id":"SYN-R","role":"request"},{"id":"SYN-P","role":"production"},{"id":"SYN-P2","role":"production"}]})
+        self.assertEqual(len(result["records_investigation"]),1)
+        self.assertEqual(result["records_investigation"][0]["date"],"2027-02-10")
+        self.assertEqual(len(result["dates_for_review"]),4)
+        self.assertTrue(all("scope date" in x["event"] for x in result["dates_for_review"]))
+
+    def test_focused_retrieval_samples_other_files_without_claiming_relevance(self):
+        from targeted_evidence import retrieve
+        from dify_backend import Evidence
+        evidence=[Evidence("SYN-A",f"page:{i}","Invoice "+("record "*80)) for i in range(1,8)]+[Evidence("SYN-B","page:1","Fictional separate correspondence")]
+        result=retrieve("invoice",evidence,budget=1800,diversify_sources=True)
+        self.assertTrue(any(e.source_id=="SYN-B" for e in result["evidence"]))
+        self.assertTrue(any(p["source"]["source_id"]=="SYN-B" and p["selection"]=="SOURCE SAMPLE" for p in result["selection_provenance"]))
+
+    def test_realistic_wrapped_citations_paragraph_lists_and_unknown_prefix(self):
+        from dify_backend import Evidence
+        from source_verification import verify_report_references
+        sid="DOC-aaaaaaaaaaaaaaaaaaaaaaaa";name="2027-01-01 Fictional Request No. 1.docx"
+        evidence=[Evidence(sid,f"paragraph:{i}","fictional text") for i in range(1,6)]+[Evidence(sid,"table:1/row:1","fictional"),Evidence(sid,"table:1/row:2","fictional")]
+        raw=f"**{sid}**, paragraphs 1–3 and 5–7. [{sid}], paragraph 4. {name}, table 1 rows 1–2. DOC-aaa, paragraph 1."
+        review=verify_report_references(raw,evidence,{sid:name})
+        self.assertEqual(review["count"],5)
+        self.assertEqual(review["unresolved"],2)
+        self.assertEqual(review["references"][1]["missing_locators"],["paragraph:6","paragraph:7"])
+        self.assertEqual(review["references"][-1]["source_id"],"DOC-aaa")
+        self.assertEqual(review["references"][-1]["status"],"REVIEW REQUIRED")
+
+    def test_numbered_request_candidates_flag_grouped_rows_and_limited_display(self):
+        from dify_backend import Evidence
+        from request_item_review import numbered_request_review
+        from ai_report_export import qualify_limited_display,report_text
+        from evidence_workbook import evidence_workbook
+        from openpyxl import load_workbook
+        import io
+        requests=[Evidence("SYN-R","paragraph:3","1. Provide fictional contract records.\n2. Provide fictional invoices.\n3. Provide fictional payment notes.")]
+        draft="## Executive Summary\nThe supplied packet has a potentially responsive record.\n| Request item | Requested records | Status |\n|---|---|---|\n| Entire request | All three categories | PARTIALLY PRODUCED |"
+        review=numbered_request_review(requests,draft)
+        self.assertEqual(review["candidate_count"],3);self.assertEqual(review["model_reconciliation_rows"],1);self.assertTrue(review["requires_review"])
+        altered=qualify_limited_display(draft+' “NOT PRODUCED”')
+        self.assertIn("POTENTIAL PARTIAL COVERAGE IN REVIEWED EVIDENCE",altered)
+        self.assertIn('“NOT PRODUCED”',altered)
+        ledger={"limited_cross_group_draft":{"report":draft,"coverage":{"selected_units":2,"total_units":55}},"strict_extraction_coverage_gate":False,"request_item_review":review,"manifest":{"documents":[],"production_units":55}}
+        report=report_text(ledger)
+        self.assertIn("REQUEST ITEM COVERAGE CHECK",report)
+        self.assertIn("3 explicitly numbered request candidates detected; 1 model reconciliation rows",report)
+        self.assertIn("Overall request fulfillment remains undetermined",report)
+        book=load_workbook(io.BytesIO(evidence_workbook(ledger)),read_only=True)
+        self.assertEqual(len(list(book["Numbered request candidates"].values)),4)
+        book.close()
+
     def test_inline_code_citations_and_related_context_status_audit(self):
         from dify_backend import Evidence
         from source_verification import verify_report_references
@@ -380,6 +437,36 @@ class HybridTest(unittest.TestCase):
             ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
             self.assertEqual(ledger["citation_review"]["unresolved"],0)
             self.assertTrue(ledger["illustrative_preview"])
+    def test_all_batches_without_synthesis_consumes_exact_approved_calls(self):
+        from guarded_investigation import execute
+        from execution_guard import ExecutionGuard
+        from browser_preflight import preflight
+        from ai_report_export import report_text
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"test.sqlite";output=Path(td)/"ledger.json"
+            with sqlite3.connect(path) as c:
+                c.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
+                c.execute("INSERT INTO documents VALUES('SYN-R','request.txt','complete',1)")
+                c.execute("INSERT INTO units VALUES(1,'SYN-R','line:1','1. Provide fictional contract records.','ok','native')")
+                c.execute("INSERT INTO documents VALUES('SYN-P','production.txt','complete',1)")
+                for i in range(1,35):
+                    c.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(i+1,"SYN-P",f"page:{i}","Fictional evidence "+("word "*1200),"ok","native"))
+            preview=preflight(path,["SYN-R"],["SYN-P"]);calls=preview["batch_only_workflow_calls"]
+            self.assertGreater(calls,1)
+            guard=ExecutionGuard(calls)
+            env={"PROREC_OPERATOR_SECRET":"x"*32,"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}
+            with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",return_value={"report":"Fictional batch draft [Source: SYN-P | Locator: page:1]"}) as model,patch("hybrid_investigation.SynthesisClient",side_effect=AssertionError("No synthesis")):
+                with self.assertRaises(ValueError):execute(path,["SYN-R"],["SYN-P"],output,guard=guard,secret="x"*32,consent=True,approved_calls=calls-1,mode="batch_only")
+                self.assertFalse(model.called)
+                ledger=execute(path,["SYN-R"],["SYN-P"],output,guard=guard,secret="x"*32,consent=True,approved_calls=calls,mode="batch_only")
+                self.assertEqual(model.call_count,calls)
+            self.assertEqual(ledger["batch_only_review"]["reported_units"],34)
+            self.assertEqual(ledger["batch_only_review"]["reported_batches"],calls)
+            self.assertIsNone(ledger["global_report_candidate"])
+            self.assertIn("NO CONSOLIDATED FINDINGS",ledger["global_status"])
+            self.assertIn("34 of 34 usable production units",report_text(ledger))
+            self.assertEqual(guard.remaining,0)
+
     def test_over_limit_22_record_preflight_offers_one_call_focused_review(self):
         from guarded_investigation import execute
         from execution_guard import ExecutionGuard

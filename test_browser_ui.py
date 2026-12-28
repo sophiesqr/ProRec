@@ -356,6 +356,49 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#progress")).to_have_attribute("max","2")
             browser.close()
 
+    def test_guided_clicks_wrapped_paragraph_citation_range(self):
+        from source_ui import SOURCE_UI_JS
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();seen=[]
+            sid="DOC-aaaaaaaaaaaaaaaaaaaaaaaa"
+            page.set_content("<div id='target'></div><script>"+SOURCE_UI_JS+"</script>")
+            page.evaluate("""(sid)=>{window.seen=[];const names={[sid]:"Fictional contract.docx"};const s=sourceHelper(names,async(id,loc)=>{seen.push(loc);return {kind:"extracted_unit",text:"Fictional excerpt",highlight_status:"Source available"}});s.append(document.getElementById("target"),"**"+sid+"**, paragraphs 1–2 and 4.");}""",sid)
+            page.locator("#target .source-link").click()
+            expect(page.locator("#prorec-source-dialog h3")).to_contain_text("paragraph:1")
+            page.get_by_role("button",name="Next citation").click();expect(page.locator("#prorec-source-dialog h3")).to_contain_text("paragraph:2")
+            page.get_by_role("button",name="Next citation").click();expect(page.locator("#prorec-source-dialog h3")).to_contain_text("paragraph:4")
+            self.assertEqual(page.evaluate("seen"),["paragraph:1","paragraph:2","paragraph:4"])
+            browser.close()
+
+    def test_guided_all_batch_option_without_synthesis_credential(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();runs=[]
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1]
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/new":route.fulfill(json={"id":"SYN-BATCH-ONLY"})
+                elif path.startswith(("/upload/","/categories/","/start/")):route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Extraction complete"})
+                elif path=="/ai/inventory":route.fulfill(json=[{"id":"SYN-R","path":"request.txt","status":"complete","suggested_role":"request"},{"id":"SYN-P","path":"production.txt","status":"review","suggested_role":"production"}])
+                elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":False,"within_batch_call_limit":True,"maximum_planned_workflow_calls":7,"batch_workflow_calls":3,"batch_only_workflow_calls":3,"workflow_configured":True,"synthesis_configured":False,"focused_review":{"selected_units":36,"total_units":466,"selected_files":1,"total_production_files":1}})
+                elif path=="/ai/execute":runs.append(route.request.post_data_json);route.fulfill(status=202,json={"state":"running"})
+                elif path=="/ai/status":route.fulfill(json={"state":"failed"})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided")
+            page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"request"})
+            page.locator("#production-files").set_input_files({"name":"production.txt","mimeType":"text/plain","buffer":b"production"})
+            page.locator("#public-only").check();page.locator("#start").click()
+            expect(page.locator("#plan-summary")).to_contain_text("Ready for all-batch AI reading: 3 workflow calls")
+            expect(page.locator("#run")).to_be_disabled();expect(page.locator("#focus-option")).to_be_visible()
+            page.locator("#secret").fill("fixture-code");page.locator("#consent").check()
+            page.once("dialog",lambda d:d.accept())
+            with page.expect_response(lambda res:res.url.endswith("/ai/execute")):page.locator("#run").click()
+            self.assertEqual(runs[0]["mode"],"batch_only");self.assertEqual(runs[0]["approved_calls"],3)
+            browser.close()
+
     def test_guided_large_production_offers_explicit_focused_initial_review(self):
         from guided_ui import guided_html
         with sync_playwright() as p:

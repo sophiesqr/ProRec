@@ -13,6 +13,22 @@ def calibrated_draft(draft):
                  "Record identified in the supplied production; completeness unverified.",value)
     return value
 
+def qualify_limited_display(draft):
+    """Re-label model statuses in displayed draft, preserving explicitly quoted text.
+    Original response remains verbatim in the evidence ledger/workbook.
+    """
+    chunks=re.split(r'(“[^”]*”|"[^"\n]*"|\[Source:[^\]]+\])',draft,flags=re.I)
+    for i in range(0,len(chunks),2):
+        v=chunks[i]
+        # Only exact all-caps model status tokens; no change to source quotations.
+        v=re.sub(r"\bNO RESPONSIVE DOCUMENT IDENTIFIED\b|\bNOT PRODUCED\b","NOT LOCATED IN REVIEWED EVIDENCE — OVERALL STATUS UNKNOWN",v)
+        v=re.sub(r"\bPARTIALLY PRODUCED\b","POTENTIAL PARTIAL COVERAGE IN REVIEWED EVIDENCE",v)
+        v=re.sub(r"(?im)^((?:#+\s*)?(?:Established gaps|Outstanding records)) in (?:the )?supplied packet",r"\1 in reviewed evidence only",v)
+        # Qualify scope nouns in model narrative rather than guessing facts.
+        v=re.sub(r"(?i)\b(?:the |this )?(?:supplied|production) packet\b","the reviewed subset",v)
+        chunks[i]=v
+    return "".join(chunks)
+
 def report_text(ledger):
     lines=["PROREC | PUBLIC RECORDS INVESTIGATION",
            "AI-assisted draft • Independent source and legal verification required.",
@@ -33,19 +49,29 @@ def report_text(ledger):
         draft=ledger.get("fallback_report")
         review=ledger.get("fallback_citation_review")
         lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
+        batch_review=ledger.get("batch_only_review") or {}
+        if batch_review:
+            lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
     display=calibrated_draft(draft)
+    partial=bool(limited.get("report")) or bool(ledger.get("batch_only_review")) or ledger.get("strict_extraction_coverage_gate") is False
+    if partial:
+        lines.extend(["REVIEWED EVIDENCE ONLY — all absence/production language below describes evidence actually reviewed, never unselected, unreadable, excluded or missing originals. Overall request fulfillment remains undetermined.",""])
     consistency=ledger.get("status_consistency_review") or []
     if consistency:
         from report_consistency import qualify_statuses
         display=qualify_statuses(display,[f for f in consistency])
+    if partial:display=qualify_limited_display(display)
     if display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
     from report_focus import focus_draft,is_large
     focused=is_large(ledger,draft)
     if focused:
         focus=focus_draft(display,ledger.get("manifest",{}).get("documents",[]));display=focus["draft"]
         lines.extend(["FOCUSED REPORT — detailed evidence workbook and JSON ledger retain the original drafts, all available source summaries and full review detail.",focus["scope"]])
+    item_review=ledger.get("request_item_review") or {}
+    if item_review.get("candidate_count"):
+        lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} explicitly numbered request candidates detected; {item_review['model_reconciliation_rows']} model reconciliation rows. {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
     from production_gaps import production_gaps,checklist_text
     checklist=[]
     if ledger.get("global_report_candidate") or limited.get("report"):
@@ -118,6 +144,10 @@ def report_text(ledger):
         lines.extend(["## Evidence-linked timelines",chronologies["scope"]])
         def safe_cell(x):return str(x or "").replace("|",r"\|").replace("\n"," ")
         for key,title in [("underlying_events","Underlying events"),("records_investigation","Public records investigation"),("dates_for_review","Other dated material requiring review")]:
+            if focused and key=="dates_for_review":
+                count=len(chronologies.get(key,[]))
+                if count:lines.append(f"{count} other dated mentions, including request scope dates and uncertain events, remain in the detailed evidence workbook and JSON ledger rather than the principal chronology.")
+                continue
             rows=chronologies.get(key,[])
             lines.extend(["### "+title,f"{len(rows)} date mentions."])
             if not rows:continue
@@ -201,6 +231,9 @@ def report_text(ledger):
         lines.extend(["","LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS",
                       statutory.get("scope",""),statutory.get("limitations","")])
         for check in statutory.get("checks",[]):
+            if focused:
+                lines.append(check["authority"]+" — "+check["title"]+" | "+check["status"])
+                continue
             lines.extend(["",check["authority"]+" — "+check["title"],check["url"],check["review_question"],check["status"]])
             lines.extend(x["source_id"]+" | "+x["locator"] for x in check["candidate_locations"][:(5 if focused else None)])
             if focused and len(check["candidate_locations"])>5:lines.append("Additional candidate locations in JSON ledger.")

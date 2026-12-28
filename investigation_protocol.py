@@ -1,6 +1,8 @@
 """General investigative method supplied as metadata, not documentary evidence."""
 OPEN_ENDED_PROTOCOL = (
-    "Investigate beyond preset checks: responsiveness, dates, people/roles, blank signatures, redactions, missing fields/pages/attachments, related records and other discrepancies. "
-    "Lead with material request-linked facts and anomalies; synthesize related sources, not repetitive file-by-file prose. Seek counterevidence, alternative explanations and specific follow-ups. "
-    "Keep concise substantive source inventory; cite original IDs/locators and verbatim excerpts for key findings; retain uncertain leads. Distinguish missing, incomplete record, partial answer and reference only. Partial production needs a requested component. Do not infer completeness, absence or wrongdoing; preserve report schema."
+    "Investigate beyond preset checks: responsive records, dates, people, signatures, redactions, missing fields/pages/attachments and anomalies. "
+    "Prioritize material facts, counterevidence and alternative explanations. "
+    "One reconciliation row per numbered request item; flag omitted items. Cite exact [Source: SOURCE_ID | Locator: ORIGINAL_LOCATOR]; never shorten IDs. "
+    "Distinguish missing, incomplete, partial answer and reference only. Partial production requires a requested component. "
+    "Packet may be selected or batch-local: use 'not identified in evidence reviewed'; never infer overall absence, fulfillment, compliance or wrongdoing. Preserve schema."
 )

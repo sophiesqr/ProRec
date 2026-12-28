@@ -6,7 +6,7 @@ from pathlib import Path
 def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,mode="full"):
     guard.check(secret,approved_calls,consent)
     preview=preflight(db_path,request_ids,production_ids,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads)
-    if mode not in ("full","focused"):raise ValueError("Invalid AI analysis mode")
+    if mode not in ("full","focused","batch_only"):raise ValueError("Invalid AI analysis mode")
     if mode=="focused":
         if not preview.get("focused_review") or not preview["usable_evidence_preflight"] or approved_calls!=1:
             raise ValueError("Explicit one-call focused review approval required")
@@ -14,6 +14,17 @@ def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consen
         guard.reserve(secret,1,consent)
         return investigate(db_path,request_ids,production_ids,output_path,authorized=True,max_runs=1,focus_mode=True,
             progress=progress,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,revision_context=revision_context,prior_ledger=prior_ledger)
+    if mode=="batch_only":
+        calls=preview.get("batch_only_workflow_calls")
+        if not calls or not preview["usable_evidence_preflight"] or not preview["within_batch_call_limit"]:
+            raise ValueError("All-batch review is not ready")
+        if type(approved_calls) is not int or approved_calls!=calls:
+            raise ValueError("Explicit approval of all planned batch calls required")
+        if Path(output_path).exists():raise ValueError("Investigation output already exists")
+        guard.reserve(secret,calls,consent)
+        return investigate(db_path,request_ids,production_ids,output_path,authorized=True,max_runs=calls,
+                           progress=progress,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,
+                           revision_context=revision_context,prior_ledger=prior_ledger,batch_only_mode=True)
     calls=preview["maximum_planned_workflow_calls"]
     grouped=not preview["full_evidence_synthesis_fits"]
     large_full=bool(preview.get("large_full_review"))

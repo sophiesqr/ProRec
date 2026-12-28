@@ -23,7 +23,7 @@ def production_gaps(draft,*,limited=False):
            "Not identified means not identified in the evidence considered, not proof that a record does not exist.")
     if limited:scope+=" The selected evidence is incomplete; no global absence conclusions can be drawn."
     groups={key:[] for key,_ in LEVELS}
-    result={"scope":scope,"groups":[],"unparsed":True}
+    result={"scope":scope,"groups":[],"unparsed":True,"limited":bool(limited)}
     if not isinstance(draft,str):return result
     audits={x["row"]:x for x in review_statuses(draft)}
     cols=None
@@ -32,7 +32,7 @@ def production_gaps(draft,*,limited=False):
         if not cells:cols=None;continue
         if is_separator(cells):continue
         low=[clean(x).casefold() for x in cells]
-        if any("request" in x and ("identifier" in x or "item" in x) for x in low) and any("status" in x for x in low):
+        if (any("request" in x and ("identifier" in x or "item" in x) for x in low) or (low[0].strip() in ("item","request") and any("requested" in x for x in low))) and any("status" in x for x in low):
             cols=low;result["unparsed"]=False;continue
         if not cols or len(cells)!=len(cols):continue
         def get(*terms):
@@ -57,7 +57,7 @@ def production_gaps(draft,*,limited=False):
         groups[level].append({"item":clean(cells[0]),"requested":request,"model_status":status,
                               "gap":gaps,"question":uncertain,"citations":citation,
                               "qualification":audits[line]["reason"] if line in audits else ""})
-    result["groups"]=[{"level":key,"title":title,"items":groups[key]} for key,title in LEVELS if groups[key]]
+    result["groups"]=[{"level":key,"title":("Not located in reviewed subset — unreviewed evidence remains" if limited and key=="missing" else "Potential partial response in reviewed subset — overall status unverified" if limited and key in ("partial","partial_answer") else title),"items":groups[key]} for key,title in LEVELS if groups[key]]
     return result
 
 def checklist_text(review):
@@ -70,7 +70,7 @@ def checklist_text(review):
         lines.append("### "+group["title"])
         for item in group["items"]:
             lines.append("- **Request "+item["item"]+":** "+item["requested"])
-            if item["gap"]:lines.append("Documented gap: "+item["gap"])
+            if item["gap"]:lines.append(("Model-described possible gap (reviewed evidence only): " if review.get("limited") else "Documented gap: ")+item["gap"])
             if item["question"]:lines.append("Review / follow-up: "+item["question"])
             if item["qualification"]:lines.append("Related records do not establish production of the requested components.")
             if item["citations"]:lines.append("Sources: "+item["citations"])

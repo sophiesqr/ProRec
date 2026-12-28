@@ -28,7 +28,7 @@ def preflight(db_path,request_ids,production_ids,*,uploaded_names=None,rejected_
             f=fp["focus_selection"]
             focused={k:f[k] for k in ("selected_units","total_units","omitted_units","selected_files","total_production_files","scope")}
             focused["approved_calls"]=1
-    return {"focused_review":focused,"analysis_mode":"direct" if full else "all batches reviewed; one limited final synthesis" if large_full else "grouped with limited cross-group draft",
+    return {"focused_review":focused,"batch_only_workflow_calls":n if 1<n<=29 and not m["unassigned_ids"] else None,"analysis_mode":"direct" if full else "all batches reviewed; one limited final synthesis" if large_full else "grouped with limited cross-group draft",
             "large_full_review":large_full,
             "maximum_planned_workflow_calls":(n+int(n>1)) if full else (n+1 if large_full else 2*n+1),
             "manifest":m,"strict_extraction_preflight":eligible,"usable_evidence_preflight":bool(p["batches"]) and not m["unassigned_ids"],"extraction_gate_explanation":"Analysis may proceed with usable text despite extraction flags. Excluded files, pages and unresolved portions will be listed separately. No usable request or production evidence cannot support reconciliation.",

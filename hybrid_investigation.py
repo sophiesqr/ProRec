@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False,batch_only_mode=False):
     p=plan(db_path,request_ids,production_ids,budget=budget,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads)
     if not p["batches"]: raise ValueError("No eligible production evidence")
     original_batches=p["batches"]
@@ -101,6 +101,12 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         parts=[f"## Batch {i} — batch-local draft only\n"+b["report"] for i,b in enumerate(ledger["batches"],1) if b["status"]=="reported"]
         ledger["fallback_report"]="\n\n".join(parts) if parts else "No AI batch completed. Review the coverage appendix and extraction findings; no AI reconciliation conclusions are available."
         ledger["global_status"]="BATCH-LOCAL DRAFTS ONLY - NO CONSOLIDATED FINDINGS" if parts else "NO SUCCESSFUL AI BATCH - COVERAGE ONLY"
+        if batch_only_mode:
+            ledger["batch_only_review"]={"planned_batches":len(p["batches"]),"reported_batches":sum(b["status"]=="reported" for b in ledger["batches"]),"production_units":p["manifest"]["production_units"],
+                "reported_units":sum(len(b["sources"]) for b in ledger["batches"] if b["status"]=="reported"),
+                "scope":"All-batch reading provides separate model drafts, not an AI cross-batch synthesis. Model statements about absence or fulfillment apply only to their own batch. Compare findings and original sources across batches; no global absence conclusion."}
+            if ledger["all_planned_batches_reported"]:
+                ledger["global_status"]="ALL PLANNED BATCHES REPORTED — NO CONSOLIDATED FINDINGS"
     from source_verification import verify_report_references
     # Check each draft only against the evidence actually sent to that individual batch.
     for b,evidence in zip(ledger["batches"],p["batches"]):
@@ -125,6 +131,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     from report_consistency import review_statuses
     primary_draft=ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report")
     ledger["status_consistency_review"]=review_statuses(primary_draft)
+    from request_item_review import numbered_request_review
+    ledger["request_item_review"]=numbered_request_review(p["requests"],primary_draft,[e for b in original_batches for e in b])
     from production_gaps import production_gaps
     ledger["production_gap_review"]=production_gaps(primary_draft,limited=not bool(ledger["global_report_candidate"]) or not ledger["strict_extraction_coverage_gate"])
     from evidence_relationships import relationships
@@ -141,8 +149,14 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     ledger["louisiana_statutory_screen"]=screen(p["requests"],[e for b in original_batches for e in b])
     if focus_mode:ledger["local_screening_scope"]="Deterministic date, identifier, discovery and issue-spotting summaries screen all locally extracted usable units, including units omitted from the focused AI pass. They are review candidates, not model-verified findings."
     from report_focus import focus_draft,is_large
-    if is_large(ledger,primary_draft or ledger.get("fallback_report")):
-        projection=focus_draft(primary_draft or ledger.get("fallback_report"),ledger["manifest"]["documents"])
+    display_draft=primary_draft or ledger.get("fallback_report")
+    if batch_only_mode or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False:
+        from ai_report_export import qualify_limited_display
+        from report_consistency import qualify_statuses
+        display_draft=qualify_limited_display(qualify_statuses(display_draft or "",ledger["status_consistency_review"]))
+        ledger["qualified_display_draft"]=display_draft
+    if is_large(ledger,display_draft):
+        projection=focus_draft(display_draft,ledger["manifest"]["documents"])
         ledger["focused_display_draft"]=projection["draft"]
         ledger["focused_report_review"]={k:v for k,v in projection.items() if k!="draft"}
     if revision_context:

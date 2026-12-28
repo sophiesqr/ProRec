@@ -10,7 +10,7 @@ def identifiers(text):
     return {v.casefold() for v in re.findall(r"\b[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)+\b",text)
             if any(c.isdigit() for c in v) and any(c.isalpha() for c in v)}
 
-def retrieve(query,evidence,*,budget=24000,request_queries=None):
+def retrieve(query,evidence,*,budget=24000,request_queries=None,diversify_sources=False):
     if not 1000<=budget<=MAX_BYTES: raise ValueError("Invalid budget")
     q=terms(query)
     if not q: raise ValueError("Nonempty search terms required")
@@ -47,7 +47,7 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
                 if other in direct or other in included or other in rejected:continue
                 linked_candidates.add(other)
                 heapq.heappush(pending,(depth+1,len(postings[token]),other,n,token))
-    def add(n,depth=0,parent=None,token=None,requested_identifier=None):
+    def add(n,depth=0,parent=None,token=None,requested_identifier=None,sample=False):
         nonlocal used
         if n in included:return True
         extra=sizes[n]+int(bool(selected))
@@ -55,7 +55,7 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
             rejected.add(n)
             return False
         selected.append(evidence[n]);included.add(n);used+=extra
-        provenance[n]={"source":ref(n),"selection":"DIRECT MATCH" if parent is None else "LINKED CANDIDATE",
+        provenance[n]={"source":ref(n),"selection":"SOURCE SAMPLE" if sample else "DIRECT MATCH" if parent is None else "LINKED CANDIDATE",
             "hops":depth,"linked_from":ref(parent) if parent is not None else None,
             "shared_identifier":token,"requested_identifier":requested_identifier}
         expand(n,depth)
@@ -68,6 +68,18 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
         if any(n in included for n in candidates):continue
         for n in sorted(candidates,key=lambda n:(ranked_position.get(n,len(ranked)),sizes[n],n)):
             if add(n,requested_identifier=identifier):break
+    if diversify_sources:
+        # Bounded coverage sample consumes at most 30% of the packet in addition
+        # to exact identifier priority. No assumption of relevance or completeness.
+        by_source=defaultdict(list)
+        for i,e in enumerate(evidence):by_source[e.source_id].append(i)
+        covered={evidence[i].source_id for i in included}
+        sample_start=used;sample_allowance=int(budget*.30)
+        for sid,units in sorted(by_source.items()):
+            if sid in covered:continue
+            for i in sorted(units,key=lambda n:(ranked_position.get(n,len(ranked)),sizes[n],n)):
+                if used-sample_start+sizes[i]+1>sample_allowance or used+sizes[i]+1>budget:continue
+                if add(i,sample=True):break
     # Give each request unit a chance before filling the packet with one topic.
     for ranking in per_request:
         for _,n in ranking:
@@ -98,7 +110,7 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
             "manifest":{"total_units":len(evidence),"matching_units":len(direct),
             "selected_units":len(selected),"omitted_units":len(evidence)-len(selected),
             "omitted_matching_units":len(direct-included),"linked_candidate_units":len(linked_candidates),
-            "linked_selected_units":len(selected_links),"max_link_hops":MAX_LINK_HOPS,
+            "source_sample_units":sum(p["selection"]=="SOURCE SAMPLE" for p in provenance.values()),"linked_selected_units":len(selected_links),"max_link_hops":MAX_LINK_HOPS,
             "deepest_selected_link":max((p["hops"] for p in selected_links),default=0),
             "request_units_with_candidates":sum(bool(r) for r in per_request),
             "request_units_with_selected_candidates":sum(any(n in included for _,n in r) for r in per_request),

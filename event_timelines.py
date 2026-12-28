@@ -73,12 +73,31 @@ def table_transaction_event(e,date_text):
     candidates={kind for kind,pat in kinds.items() if any(re.fullmatch(pat,label) for label in labels)}
     return next(iter(candidates)) if len(candidates)==1 else None
 
+def requested_scope_positions(text,role):
+    """Identify explicit requested-date ranges before event-keyword matching.
+    Copied request text in correspondence is also scope, not a production event.
+    Keep every original date in the detailed date-review ledger.
+    """
+    dates=list(DATE_PATTERN.finditer(text));scope=set()
+    connector=re.compile(r"^\s*(?:,?\s*)?(?:to|through|and|until|[-–—])\s*$",re.I)
+    range_intro=re.compile(r"\b(?:between|from|since|date range|(?:for|during|applicable to|applicable for) (?:any |the )?period)\b",re.I)
+    request_like=re.compile(r"\b(?:any|all|each)(?:\s+[A-Za-z-]+){0,2}\s+(?:documents?|records?|communications?|emails?|invoices?)\b|\b(?:requested|request scope|responsive records?)\b",re.I)
+    for i,first in enumerate(dates[:-1]):
+        second=dates[i+1]
+        if second.start()-first.end()>60 or not connector.match(text[first.end():second.start()]):continue
+        before=text[max(0,first.start()-180):first.start()]
+        after=text[second.end():second.end()+150]
+        if range_intro.search(before) and (role=="request" or request_like.search(before) or re.search(r"\b(?:referencing|memorializing|constituting|concerning)\b",after,re.I) and request_like.search(text[max(0,first.start()-300):first.start()])):
+            scope.update((first.start(),second.start()))
+    return scope
+
 def timelines(requests,production,manifest):
     roles={d["id"]:d["role"] for d in manifest.get("documents",[])}
     result={"underlying_events":[],"records_investigation":[],"dates_for_review":[]}
     seen=set();request_ids={e.source_id for e in requests}
     for e in list(requests)+list(production):
         role=roles.get(e.source_id,"request" if e.source_id in request_ids else "production")
+        scope_positions=requested_scope_positions(e.text,role)
         for m in DATE_PATTERN.finditer(e.text):
             key=(e.source_id,e.locator,m.start(),m.end())
             if key in seen:continue
@@ -98,7 +117,7 @@ def timelines(requests,production,manifest):
             process=near_patterns(local,PROCESS)
             underlying=table_transaction_event(e,m.group()) or near_patterns(local,EVENTS)
             # A request's date range is scope, not evidence that an event occurred.
-            if role=="request" and SCOPE.search(local) and not process:
+            if m.start() in scope_positions or role=="request" and SCOPE.search(local) and not process:
                 timeline="dates_for_review";label="Requested scope date; not an event"
             elif process and (role=="request" or not underlying):
                 timeline="records_investigation";label=process
