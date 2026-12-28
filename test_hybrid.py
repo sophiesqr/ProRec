@@ -18,6 +18,21 @@ class HybridTest(unittest.TestCase):
             with self.assertRaises(ValueError): g.reserve("x"*32,2,True)
             self.assertEqual(g.remaining,1)
             with self.assertRaises(ValueError): ExecutionGuard().reserve("x"*32,1,True)
+    def test_limited_cross_group(self):
+        from dify_backend import Evidence
+        from cross_group_synthesis import synthesize_selected
+        from unittest.mock import Mock
+        req=[Evidence("SYN-R-1","page 1","Provide contract")]
+        batches=[[Evidence("SYN-C-1","page 1","contract")],[Evidence("SYN-I-1","page 1","invoice")]]
+        groups={"all_groups_reported":True,"groups":[{"group":1,"status":"succeeded","result":{"report":"Synthetic draft 1"}},{"group":2,"status":"succeeded","result":{"report":"Synthetic draft 2"}}]}
+        factory=Mock()
+        factory.return_value.synthesize.return_value={"report":"[Source: SYN-C-1 | Locator: page 1]"}
+        result=synthesize_selected(req,batches,groups,authorized=True,client_factory=factory,budget=1000)
+        self.assertEqual(result["coverage"]["omitted_units"],1)
+        self.assertIn("NOT GLOBAL FINDINGS",result["status"])
+        self.assertNotIn("global_report_candidate",result)
+        factory.assert_called_once()
+        with self.assertRaises(ValueError): synthesize_selected(req,batches,{"all_groups_reported":False},authorized=True,client_factory=factory)
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"test.db"
