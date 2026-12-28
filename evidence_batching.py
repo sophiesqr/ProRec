@@ -1,7 +1,7 @@
 """Offline evidence batching: exhaustive coverage, ranked order, no API calls."""
 import re, sqlite3, json
 from pathlib import Path
-from dify_backend import Evidence, packet, MAX_BYTES
+from dify_backend import Evidence, packet, MAX_BYTES, PACKET_HEADER, encode_evidence
 
 def load_units(db_path):
     with sqlite3.connect(Path(db_path).resolve().as_uri()+"?mode=ro",uri=True) as db:
@@ -28,12 +28,13 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES):
     query=terms(" ".join(e.text for e in requests))
     production=[Evidence(i,loc,t) for i,p,loc,t in rows if i in prod_ids]
     production.sort(key=lambda e:(-len(query & terms(e.text)),e.source_id,e.locator))
-    batches=[]; current=[]
+    batches=[]; current=[]; used=len(PACKET_HEADER)
     for e in production:
-        if len(packet([e]))>budget: raise ValueError("Single evidence unit exceeds budget; split with source offsets")
-        try: fits=len(packet(current+[e]))<=budget
-        except ValueError: fits=False
-        if current and not fits: batches.append(current);current=[]
+        size=len(encode_evidence(e))
+        if len(PACKET_HEADER)+size>budget: raise ValueError("Single evidence unit exceeds budget; split with source offsets")
+        if current and used+1+size>budget:
+            batches.append(current);current=[];used=len(PACKET_HEADER)
+        used+=size+int(bool(current))
         current.append(e)
     if current:batches.append(current)
     covered={e.source_id for e in production}
