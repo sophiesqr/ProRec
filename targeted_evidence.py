@@ -28,6 +28,8 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
                 for n,(v,iv) in enumerate(zip(vectors,ids))]
         return sorted(((s,n) for s,n in scores if s>0),key=lambda x:(-x[0],x[1]))
     ranked=rank(query)
+    ranked_position={n:i for i,(_,n) in enumerate(ranked)}
+    explicit_ids=set().union(*(identifiers(t) for t in [query,*queries]))
     per_request=[rank(t) for t in queries]
     direct={n for _,n in ranked}|{n for r in per_request for _,n in r}
     selected=[]; included=set(); used=len(PACKET_HEADER)
@@ -45,7 +47,7 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
                 if other in direct or other in included or other in rejected:continue
                 linked_candidates.add(other)
                 heapq.heappush(pending,(depth+1,len(postings[token]),other,n,token))
-    def add(n,depth=0,parent=None,token=None):
+    def add(n,depth=0,parent=None,token=None,requested_identifier=None):
         nonlocal used
         if n in included:return True
         extra=sizes[n]+int(bool(selected))
@@ -55,9 +57,17 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
         selected.append(evidence[n]);included.add(n);used+=extra
         provenance[n]={"source":ref(n),"selection":"DIRECT MATCH" if parent is None else "LINKED CANDIDATE",
             "hops":depth,"linked_from":ref(parent) if parent is not None else None,
-            "shared_identifier":token}
+            "shared_identifier":token,"requested_identifier":requested_identifier}
         expand(n,depth)
         return True
+    # Prioritize explicit identifiers, rare matches first. One request page can list
+    # dozens of record IDs; selecting just one lexical hit for that page is insufficient.
+    # A source can satisfy several candidate identifiers, so do not spend bytes twice.
+    for identifier in sorted(explicit_ids,key=lambda t:(len(postings.get(t,[])),t)):
+        candidates=postings.get(identifier,[])
+        if any(n in included for n in candidates):continue
+        for n in sorted(candidates,key=lambda n:(ranked_position.get(n,len(ranked)),sizes[n],n)):
+            if add(n,requested_identifier=identifier):break
     # Give each request unit a chance before filling the packet with one topic.
     for ranking in per_request:
         for _,n in ranking:
@@ -72,7 +82,19 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
             depth,_,n,parent,token=heapq.heappop(pending)
             if n not in included and n not in rejected and add(n,depth,parent,token):break
     selected_links=[p for p in provenance.values() if p["selection"]=="LINKED CANDIDATE"]
+    request_identifier_coverage=[]
+    for identifier in sorted(explicit_ids):
+        candidates=postings.get(identifier,[])
+        chosen=[n for n in candidates if n in included]
+        request_identifier_coverage.append({"identifier":identifier,
+            "candidate_units":len(candidates),"selected_units":len(chosen),
+            "omitted_candidate_units":len(candidates)-len(chosen),
+            "status":"CANDIDATES INCLUDED" if chosen else "CANDIDATES OMITTED" if candidates else "NO EXACT MATCH - REVIEW REQUIRED",
+            "selected_sources":[ref(n) for n in chosen]})
+    identifier_matches=sum(r["candidate_units"]>0 for r in request_identifier_coverage)
+    identifier_selected=sum(r["selected_units"]>0 for r in request_identifier_coverage)
     return {"evidence":selected,"selection_provenance":list(provenance.values()),
+            "request_identifier_coverage":request_identifier_coverage,
             "manifest":{"total_units":len(evidence),"matching_units":len(direct),
             "selected_units":len(selected),"omitted_units":len(evidence)-len(selected),
             "omitted_matching_units":len(direct-included),"linked_candidate_units":len(linked_candidates),
@@ -80,5 +102,10 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
             "deepest_selected_link":max((p["hops"] for p in selected_links),default=0),
             "request_units_with_candidates":sum(bool(r) for r in per_request),
             "request_units_with_selected_candidates":sum(any(n in included for _,n in r) for r in per_request),
-            "request_units":len(queries),"exhaustive":len(selected)==len(evidence),
+            "request_units":len(queries),"requested_identifiers":len(explicit_ids),
+            "requested_identifiers_with_candidates":identifier_matches,
+            "requested_identifiers_with_selected_candidates":identifier_selected,
+            "requested_identifiers_with_candidates_omitted":identifier_matches-identifier_selected,
+            "requested_identifiers_without_exact_match":len(explicit_ids)-identifier_matches,
+            "exhaustive":len(selected)==len(evidence),
             "warning":"Weighted lexical and bounded multi-hop exact identifier retrieval only. Candidate links are not verified relationships. Omitted evidence may be responsive; no global absence or fulfillment conclusions."}}

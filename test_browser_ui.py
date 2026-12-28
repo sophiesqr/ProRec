@@ -90,10 +90,13 @@ class BrowserUI(unittest.TestCase):
             ledger["global_status"]="LIMITED CROSS-GROUP DRAFT - NOT GLOBAL FINDINGS"
             ledger["limited_cross_group_draft"]={"report":"SYNTHETIC targeted draft", "coverage":{"selected_units":3,"total_units":5},
                 "citation_review":{"status":"LOCATORS FOUND","count":1,"unresolved":0,"references":[{"source_id":"SYN-P","locator":"page:3","status":"LOCATOR FOUND"}]},
-                "selection_provenance":[{"source":{"source_id":"SYN-P","locator":"page:3"},"linked_from":{"source_id":"SYN-I","locator":"page:6"},"shared_identifier":"pv-400","hops":3}]}
+                "selection_provenance":[{"source":{"source_id":"SYN-P","locator":"page:3"},"linked_from":{"source_id":"SYN-I","locator":"page:6"},"shared_identifier":"pv-400","hops":3}],
+                "request_identifier_coverage":[{"identifier":"cn-100","status":"CANDIDATES OMITTED","selected_units":0,"candidate_units":8},{"identifier":"cn-200","status":"CANDIDATES INCLUDED","selected_units":1,"candidate_units":1}]}
             page.locator("#ai-view").click()
             expect(report).to_contain_text("SYNTHETIC targeted draft")
             expect(report).to_contain_text("Candidate relationships in targeted synthesis (1)")
+            expect(report).to_contain_text("Requested identifier coverage (1 require review of 2)")
+            expect(report).to_contain_text("cn-100 | CANDIDATES OMITTED | 0 of 8 exact candidate units selected")
             expect(report).to_contain_text("SYN-I | page:6 → SYN-P | page:3 | pv-400 | hop 3")
             self.assertEqual(errors,[])
             browser.close()

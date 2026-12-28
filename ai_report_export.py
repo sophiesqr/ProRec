@@ -50,6 +50,12 @@ def report_text(ledger):
     lines.append("Source inventory (identifier | file | role | extraction status)")
     for d in m.get("documents",[]):
         lines.append(" | ".join(str(d.get(k,"")) for k in ("id","path","role","status")))
+    identifier_coverage=limited.get("request_identifier_coverage") or []
+    if identifier_coverage:
+        lines.extend(["","REQUESTED IDENTIFIER COVERAGE",
+                      "Exact matches are candidates, not proof of responsiveness or absence."])
+        for row in identifier_coverage:
+            lines.append(f"{row['identifier']} | {row['status']} | {row['selected_units']} of {row['candidate_units']} exact candidate units selected")
     links=[p for p in limited.get("selection_provenance",[]) if p.get("linked_from")]
     if links:
         lines.extend(["","CANDIDATE RELATIONSHIPS IN TARGETED SYNTHESIS",

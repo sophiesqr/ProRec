@@ -35,4 +35,5 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
             "report":result["report"],"citation_review":verify_report_references(result["report"],list(requests)+chosen),
             "selected_sources":[{"source_id":e.source_id,"locator":e.locator} for e in chosen],
             "selection_provenance":selection["selection_provenance"],
+            "request_identifier_coverage":selection["request_identifier_coverage"],
             "run_id":result.get("run_id")}

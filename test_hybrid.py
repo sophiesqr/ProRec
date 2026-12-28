@@ -126,6 +126,35 @@ class HybridTest(unittest.TestCase):
         exported=report_text({"limited_cross_group_draft":draft})
         for expected in ("CANDIDATE RELATIONSHIPS","SYN-INVOICE | page:6 -> SYN-PAYMENT | page:3","shared identifier: pv-400 | hop 3","REVIEW REQUIRED"):
             self.assertIn(expected,exported)
+    def test_multiple_requested_identifiers_on_one_page(self):
+        from dify_backend import Evidence,packet
+        from targeted_evidence import retrieve
+        from cross_group_synthesis import synthesize_selected
+        from unittest.mock import Mock
+        request=Evidence("SYN-R","page:1","Provide contracts CN-100 CN-200 CN-300 CN-999.")
+        evidence=[Evidence("SYN-C"+str(i),"page:1","Contract CN-100 "+"common "*65) for i in range(8)]
+        evidence.extend([Evidence("SYN-RARE-200","page:2","Contract CN-200 "+"rare "*87),
+                         Evidence("SYN-RARE-300","page:3","Contract CN-300 "+"rare "*87)])
+        budget=len(packet(evidence[-2:]))
+        result=retrieve(request.text,evidence,budget=max(1000,budget))
+        self.assertEqual(result["evidence"],evidence[-2:])
+        rows={row["identifier"]:row for row in result["request_identifier_coverage"]}
+        self.assertEqual(rows["cn-100"]["status"],"CANDIDATES OMITTED")
+        self.assertEqual(rows["cn-100"]["candidate_units"],8)
+        self.assertEqual(rows["cn-999"]["status"],"NO EXACT MATCH - REVIEW REQUIRED")
+        self.assertEqual(rows["cn-200"]["selected_sources"],[{"source_id":"SYN-RARE-200","locator":"page:2"}])
+        self.assertEqual(result["manifest"]["requested_identifiers_with_selected_candidates"],2)
+        self.assertEqual(result["manifest"]["requested_identifiers_with_candidates_omitted"],1)
+        self.assertEqual(result["manifest"]["requested_identifiers_without_exact_match"],1)
+        factory=Mock()
+        factory.return_value.synthesize.return_value={"report":"Synthetic limited draft"}
+        groups={"all_groups_reported":True,"groups":[{"group":1,"status":"succeeded","result":{"report":"Synthetic group draft"}}]}
+        limited=synthesize_selected([request],[evidence],groups,authorized=True,client_factory=factory,budget=max(1000,budget))
+        self.assertEqual(limited["request_identifier_coverage"],result["request_identifier_coverage"])
+        from ai_report_export import report_text
+        text=report_text({"limited_cross_group_draft":limited})
+        for line in ("cn-100 | CANDIDATES OMITTED","cn-999 | NO EXACT MATCH - REVIEW REQUIRED","cn-200 | CANDIDATES INCLUDED"):
+            self.assertIn(line,text)
     def test_louisiana_screen(self):
         from louisiana_compliance import screen
         from dify_backend import Evidence
