@@ -50,6 +50,12 @@ def report_text(ledger):
     lines.append("Source inventory (identifier | file | role | extraction status)")
     for d in m.get("documents",[]):
         lines.append(" | ".join(str(d.get(k,"")) for k in ("id","path","role","status")))
+    group_drafts=limited.get("group_draft_coverage") or []
+    if any(g["mode"]=="EXCERPTS ONLY" for g in group_drafts):
+        lines.extend(["","GROUP DRAFT CONTEXT COVERAGE",
+                      "Original group drafts and included line numbers are retained in the JSON ledger. Group drafts are unverified leads."])
+        for group in group_drafts:
+            lines.append(f"Group {group['group']} | {group['mode']} | {group['included_lines']} of {group['total_lines']} lines included; {group['omitted_lines']} omitted")
     identifier_coverage=limited.get("request_identifier_coverage") or []
     if identifier_coverage:
         lines.extend(["","REQUESTED IDENTIFIER COVERAGE",

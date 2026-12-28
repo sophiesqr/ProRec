@@ -33,6 +33,42 @@ class HybridTest(unittest.TestCase):
         self.assertNotIn("global_report_candidate",result)
         factory.assert_called_once()
         with self.assertRaises(ValueError): synthesize_selected(req,batches,{"all_groups_reported":False},authorized=True,client_factory=factory)
+    def test_oversized_group_context_preserves_originals_and_authorized_call(self):
+        from dify_backend import Evidence
+        from group_draft_selection import select_group_context,size
+        from cross_group_synthesis import synthesize_selected
+        from unittest.mock import Mock
+        req=[Evidence("SYN-R","page:1","Provide contract and payment")]
+        batches=[[Evidence("SYN-C","page:1","contract record")],[Evidence("SYN-P","page:3","payment record")]]
+        first="A"*120000+"\nContract amount 1000 [Source: SYN-C | Locator: page:1]\nGeneral background"
+        second="B"*120000+"\nPayment amount 1100 [Source: SYN-P | Locator: page:3]"
+        groups={"all_groups_reported":True,"groups":[{"group":1,"status":"succeeded","result":{"report":first}},{"group":2,"status":"succeeded","result":{"report":second}}]}
+        factory=Mock()
+        factory.return_value.synthesize.return_value={"report":"Synthetic discrepancy: payment exceeds contract. [Source: SYN-P | Locator: page:3]"}
+        result=synthesize_selected(req,batches,groups,authorized=True,client_factory=factory,budget=1000)
+        factory.assert_called_once()
+        factory.return_value.synthesize.assert_called_once()
+        args=factory.return_value.synthesize.call_args.args
+        payload=args[2]
+        self.assertLessEqual(size(payload),100000)
+        self.assertIn("EXCERPTED",payload["scope"])
+        self.assertEqual([g["mode"] for g in payload["groups"]],["EXCERPTS ONLY","EXCERPTS ONLY"])
+        self.assertIn("Contract amount 1000",payload["groups"][0]["excerpts"][0]["text"])
+        self.assertIn("Payment amount 1100",payload["groups"][1]["excerpts"][0]["text"])
+        self.assertEqual([g["omitted_lines"] for g in result["group_draft_coverage"]],[1,1])
+        self.assertEqual([g["included_line_numbers"] for g in result["group_draft_coverage"]],[[2,3],[2]])
+        self.assertEqual(groups["groups"][0]["result"]["report"],first)
+        self.assertEqual(groups["groups"][1]["result"]["report"],second)
+        self.assertEqual(result["citation_review"]["unresolved"],0)
+        self.assertIn("NOT GLOBAL FINDINGS",result["status"])
+        from ai_report_export import report_text
+        text=report_text({"limited_cross_group_draft":result})
+        self.assertIn("GROUP DRAFT CONTEXT COVERAGE",text)
+        self.assertIn("Group 2 | EXCERPTS ONLY | 1 of 2 lines included; 1 omitted",text)
+        small=[{"group":1,"status":"succeeded","result":{"report":"Short report"}}]
+        full,cov=select_group_context({"scope":"Limited","groups":[]},small,req,limit=1000)
+        self.assertEqual(full["groups"][0]["report"],"Short report")
+        self.assertEqual(cov[0]["mode"],"FULL DRAFT")
     def test_grouped_guarded_pipeline(self):
         from guarded_investigation import execute
         from execution_guard import ExecutionGuard

@@ -1,5 +1,5 @@
 """Bounded cross-group synthesis. Selected evidence never establishes global absence."""
-import json
+from group_draft_selection import select_group_context
 from dify_backend import WorkflowError,packet
 from dify_synthesis import SynthesisClient
 from source_verification import verify_report_references
@@ -19,13 +19,10 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
              "coverage":coverage,"groups":[]}
     if not chosen:
         return {"status":"NO TARGETED EVIDENCE","coverage":coverage,"report":None}
-    # Include entire group drafts only, never silently truncate. Refuse if any will not fit.
-    for g in group_execution["groups"]:
-        if g.get("status")!="succeeded":
-            raise ValueError("Unsuccessful group")
-        payload["groups"].append({"group":g["group"],"report":g["result"]["report"]})
-    if len(json.dumps(payload,ensure_ascii=False))>100000:
-        return {"status":"GROUP DRAFTS EXCEED INPUT LIMIT","coverage":coverage,"report":None}
+    try:
+        payload,group_draft_coverage=select_group_context(payload,group_execution["groups"],list(requests)+chosen)
+    except ValueError:
+        return {"status":"GROUP CONTEXT COULD NOT BE PREPARED","coverage":coverage,"report":None}
     packet(requests);packet(chosen)
     try:
         result=client_factory(authorized=True).synthesize(requests,chosen,payload)
@@ -36,4 +33,5 @@ def synthesize_selected(requests,batches,group_execution,*,authorized=False,clie
             "selected_sources":[{"source_id":e.source_id,"locator":e.locator} for e in chosen],
             "selection_provenance":selection["selection_provenance"],
             "request_identifier_coverage":selection["request_identifier_coverage"],
+            "group_draft_coverage":group_draft_coverage,
             "run_id":result.get("run_id")}
