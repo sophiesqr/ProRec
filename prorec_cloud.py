@@ -43,6 +43,35 @@ privileged, sealed, or sensitive personal information.</p>
 """
 
 
+# Cloud-only interface wording. Do not rewrite extracted evidence.
+ACK = ("I understand that ProRec is experimental, results may be incomplete "
+       "or inaccurate, and I must independently verify findings. "
+       "I will upload only public, non-sensitive records without answer keys.")
+
+def cloud_ui(page):
+    replacements = {
+        "I confirm these are entirely synthetic test records, not actual client or public records, and contain no answer keys.": ACK,
+        "use only synthetic records.": "Use only public, non-sensitive records. Independent verification is required.",
+        "Select input and confirm synthetic records only.": "Select input and acknowledge the experimental software notice.",
+        "Select synthetic PDF files": "Select PDF files",
+        "Select synthetic mixed-format files": "Select mixed-format records",
+        "Upload synthetic PDF copies": "Upload public PDF copies",
+        "Synthetic records investigation": "Public records investigation",
+        "Synthetic development only": "Experimental software - independent verification required",
+        "Synthetic testing only": "Experimental software - independent verification required",
+        "synthetic testing only": "experimental software - independent verification required",
+        "V3.7.6 alpha · synthetic records": "V3.9.3 Public Alpha",
+        "Local • No model calls": "Cloud • No model calls",
+        "LEXAUDIT · LOCAL DEVELOPMENT": "PROREC · PUBLIC ALPHA",
+    }
+    for old, new in replacements.items():
+        page = page.replace(old, new)
+    return page
+
+# Update generated report scope, not source quotations or evidence markers.
+for module in (prorec, prorec.prev, prorec.base):
+    module.SCOPE = cloud_ui(module.SCOPE)
+
 class CloudWorkspace(prorec.base.Workspace):
 
     def __init__(self, root):
@@ -211,8 +240,8 @@ class Gateway(BaseHTTPRequestHandler):
                     )
 
             def send_data(inner, status, body, ctype):
-                if path == "/" and ctype.startswith("text/html"):
-                    page = body.decode("utf-8")
+                if path in ("/", "/cases", "/review", "/reports", "/reconciliation") and ctype.startswith("text/html") and not urlsplit(self.path).query:
+                    page = cloud_ui(body.decode("utf-8"))
                     page = page.replace(
                         "</body>", NOTICE + "</body>"
                     ) if "</body>" in page else page + NOTICE
