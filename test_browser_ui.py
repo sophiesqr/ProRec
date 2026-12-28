@@ -295,7 +295,7 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#prorec-source-dialog pre")).to_have_text("Synthetic exact source text")
             page.get_by_role("button",name="Close source").click()
             expect(page.locator("#gaps")).to_contain_text("Requested records not identified")
-            expect(page.locator("#gaps")).to_contain_text("production.txt, line:1")
+            expect(page.locator("#gaps").get_by_role("button",name="production.txt · line:1")).to_be_visible()
             page.locator("#details").get_by_text("Underlying events (1)",exact=True).click()
             expect(page.locator("#details .chronology")).to_contain_text("2026-01-01")
             page.get_by_text("Evidence relationship map (1 shared identifiers)",exact=True).click()
