@@ -2,7 +2,7 @@
 import math,re
 from collections import Counter
 from evidence_batching import terms
-from dify_backend import packet,MAX_BYTES
+from dify_backend import PACKET_HEADER,encode_evidence,MAX_BYTES
 
 def identifiers(text):
     return {v.casefold() for v in re.findall(r"\b[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)+\b",text)
@@ -24,14 +24,15 @@ def retrieve(query,evidence,*,budget=24000,request_queries=None):
         return sorted(((s,n) for s,n in scores if s>0),key=lambda x:(-x[0],x[1]))
     ranked=rank(query)
     per_request=[rank(t) for t in queries]
-    selected=[]; included=set()
+    selected=[]; included=set(); used=len(PACKET_HEADER)
+    sizes=[len(encode_evidence(e)) for e in evidence]
     def add(n):
+        nonlocal used
         if n in included:return True
-        try: fits=len(packet(selected+[evidence[n]]))<=budget
-        except ValueError: fits=False
-        if fits:
-            selected.append(evidence[n]);included.add(n)
-        return fits
+        extra=sizes[n]+int(bool(selected))
+        if used+extra>budget:return False
+        selected.append(evidence[n]);included.add(n);used+=extra
+        return True
     # Give each request unit a chance before filling the packet with one topic.
     for ranking in per_request:
         for _,n in ranking:
