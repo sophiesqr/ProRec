@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 os.environ["OMP_THREAD_LIMIT"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
+os.environ.setdefault("PROREC_OCR_MODE", "screening")
 
 import prorec_app_v393 as prorec
 
@@ -46,7 +47,7 @@ All findings must be independently verified against original records.
 ProRec does not provide legal advice or establish legal violations.</p>
 <p>Upload only public, non-sensitive records. Do not upload confidential,
 privileged, sealed, or sensitive personal information.</p>
-<p>Cloud PDF OCR uses reduced raster resolution to limit memory use; small print may require manual verification. Workspaces expire after 15 minutes of inactivity when no analysis is running. Download your reports before leaving.</p>
+<p>Cloud defaults to fast screening: image-bearing pages with substantial native text may defer image OCR and are flagged for review. Image-only content may be missed. Set PROREC_OCR_MODE=comprehensive in the service environment for full image-page OCR. Cloud OCR uses reduced raster resolution; small print may require manual verification. Workspaces expire after 15 minutes of inactivity when no analysis is running. Download your reports before leaving.</p>
 </div>
 """
 
