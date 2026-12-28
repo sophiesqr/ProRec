@@ -28,7 +28,7 @@ def reconcile_ledger(plan, results):
     coverage_complete=(bool(entries) and all(e["status"]=="reported" for e in entries)
         and manifest["planned_units"]==manifest["production_units"]
         and not manifest["production_ids_without_text"] and not manifest["unassigned_ids"]
-        and not manifest.get("extraction_issues")
+        and not manifest.get("extraction_issues") and not manifest.get("request_ids_without_text") and not manifest.get("unindexed_uploads")
         and all(d["status"]=="complete" for d in manifest["documents"]))
     return {"manifest":manifest,"batches":entries,"all_planned_batches_reported":bool(entries) and all(e["status"]=="reported" for e in entries),
         "strict_extraction_coverage_gate":coverage_complete,
