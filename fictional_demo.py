@@ -63,6 +63,8 @@ def demo_ledger():
       "net_register":n(first,"signed_register_total"),"second_invoice":n(second,"labeled_invoice_amount"),"second_register":n(second,"signed_register_total"),
       "second_difference":-n(second,"delta_register_total_minus_invoice")}
 
+    from investigative_layout import organize
+    ledger["structured_display_draft"]=organize("PROREC | PUBLIC RECORDS INVESTIGATION\nCurated fictional narrative; detailed evidence panels follow.\n"+DRAFT,ledger)
     return ledger
 
 @lru_cache(maxsize=4)

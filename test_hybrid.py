@@ -111,6 +111,39 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(previous["context"]["cutoff"],"2026-12-01")
         with self.assertRaises(ValueError):seal([dict(fields,kind="new custodian delivery",paths=["not-uploaded.txt"])],files)
 
+    def test_seven_section_exports_preserve_custodian_and_coverage_distinctions(self):
+        from copy import deepcopy
+        from fictional_demo import demo_ledger
+        from ai_report_export import report_text,export
+        from investigative_layout import TITLES,request_rows
+        import io,fitz
+        from docx import Document
+        from openpyxl import load_workbook
+        ledger=deepcopy(demo_ledger());ledger["illustrative_preview"]=False
+        ledger["delivery_register"]={"scope":"User supplied, not verified","receipt_lead_count":0,"rows":[
+            {"version":1,"kind":"requester or independent copy","custodian":"SYN-CUSTODIAN-A","request_ref":ledger["manifest"]["documents"][0]["id"],"date":"2026-12-01","timezone":"CT","basis":"Fictional note","qualification":"No new reported receipt lead","files":[{"path":"fictional.txt","sha256":"a"*64}]}],"receipt_leads":[]}
+        result=report_text(ledger)
+        indexes=[result.index(f"## {i+1}. {name}") for i,name in enumerate(TITLES)]
+        self.assertEqual(indexes,sorted(indexes))
+        self.assertIn("Not independently determined",result)
+        self.assertIn("Not separately established by this local check",result)
+        self.assertIn("user-reported custodian(s)",result)
+        self.assertIn("Report",result)
+        rows=request_rows(ledger)
+        self.assertTrue(rows);self.assertTrue(all(r["verified_coverage"]=="Not independently determined" for r in rows))
+        self.assertGreater(len({r["source_id"] for r in rows}),1)
+        doc=Document(io.BytesIO(export(ledger,"docx")))
+        whole="\n".join(p.text for p in doc.paragraphs)
+        for h in TITLES:self.assertIn(h,whole)
+        with fitz.open(stream=export(ledger,"pdf"),filetype="pdf") as pdf:
+            text=" ".join(p.get_text() for p in pdf)
+            for h in TITLES:self.assertIn(h,text)
+        book=load_workbook(io.BytesIO(export(ledger,"xlsx")),read_only=True)
+        self.assertEqual(len(list(book["Production status review"].values)),len(rows)+1)
+        self.assertIn("Reported delivery register",book.sheetnames)
+        self.assertIn("Reported receipt leads",book.sheetnames)
+        book.close()
+
     def test_execution_guard(self):
         from execution_guard import ExecutionGuard
         g=ExecutionGuard(3)
@@ -362,9 +395,9 @@ class HybridTest(unittest.TestCase):
         report=f"## 1. Executive Summary\n**Important** finding ({source}, line 3).\n## 2. Inventory\n| Source ID | Classification | Relevant contents and scope |\n|---|---|---|\n| {source} | Contract | Authorized amount $1200 |\n## 3. Request-by-Request Reconciliation Table\n| Request identifier | Requested records | Primary production status | Responsive document identifiers | Established deficiencies | Residual uncertainties or human review requirements | Supporting evidence |\n|---|---|---|---|---|---|---|\n| 1 | CN-100 | **FULLY PRODUCED** | {source} | No specific gap | Verify completeness | [Source: {source} | Locator: line:3] |\nEND OF LEXAUDIT REPORT"
         ledger={"global_status":"SINGLE BATCH DRAFT","global_report_candidate":report,"manifest":{"documents":[{"id":source,"path":"contract.txt","role":"production","status":"complete"}]}}
         d=Document(io.BytesIO(export(ledger,"docx")))
-        self.assertEqual([(len(t.rows),len(t.columns)) for t in d.tables],[(2,3),(2,7),(2,4)])
-        self.assertEqual(d.tables[1].cell(1,3).text,"contract.txt")
-        self.assertIn("contract.txt",d.tables[1].cell(1,6).text)
+        self.assertEqual([(len(t.rows),len(t.columns)) for t in d.tables],[(2,7),(2,3),(2,4)])
+        self.assertEqual(d.tables[0].cell(1,3).text,"contract.txt")
+        self.assertIn("contract.txt",d.tables[0].cell(1,6).text)
         self.assertIn(source,d.tables[2].cell(1,0).text)
         self.assertTrue(any(s.page_width>s.page_height for s in d.sections))
         self.assertTrue(any(r.bold and r.text=="Important" for p in d.paragraphs for r in p.runs))

@@ -42,7 +42,21 @@ def display_ledger(ledger):
     if not batch_pack and (is_large(ledger,raw) or len(raw)>MAX_NARRATIVE):
         focus=focus_draft(raw,ledger.get("manifest",{}).get("documents",[]))
         raw=focus["draft"];view["focused_report_review"]={k:v for k,v in focus.items() if k!="draft"}
+    # New investigative reports use the same seven-section narrative in the
+    # browser and downloaded HTML when it fits the explicit portable budget.
+    structured=ledger.get("structured_display_draft")
+    if isinstance(structured,str) and len(structured)<=MAX_NARRATIVE:
+        raw=structured
+    elif not ledger.get("illustrative_preview"):
+        from investigative_layout import organize
+        raw=organize("PROREC | PUBLIC RECORDS INVESTIGATION\n"+raw,ledger)
     view["focused_display_draft"]=raw
+    if ledger.get("matter_context"):view["matter_context"]=ledger["matter_context"]
+    if ledger.get("delivery_register"):
+        d=ledger["delivery_register"];view["delivery_register"]={k:d[k] for k in ("scope","receipt_lead_count")};view["delivery_register"]["rows"]=d.get("rows",[])[:60]
+    if ledger.get("portable_continuation"):
+        c=ledger["portable_continuation"];view["portable_continuation"]={k:c[k] for k in ("prior_version","prior_saved_at","prior_cutoff","scope")};view["portable_continuation"]["files"]=c.get("files",[])[:80];view["portable_continuation"]["anchors"]=c.get("anchors",[])[:40];view["portable_continuation"]["older_versions"]=[{} for _ in c.get("older_versions",[])]
+    if ledger.get("portable_history_warning"):view["portable_history_warning"]=ledger["portable_history_warning"]
     # Match the display caps, so unshown details stay in the workbook/JSON ledger.
     if view.get("focused_report_review"):
         if "event_timelines" in view:

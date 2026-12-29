@@ -182,5 +182,9 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
     from delivery_register import review as review_delivery
     delivery=review_delivery(delivery_groups or [],continuation_index,matter_version)
     if delivery["rows"]:ledger["delivery_register"]=delivery
+    # Presentation only. Keep original drafts and all source/check data intact.
+    from ai_report_export import report_text,compact_review_appendices
+    try:ledger["structured_display_draft"]=compact_review_appendices(report_text(ledger))
+    except ValueError:ledger["structured_display_warning"]="The seven-section export exceeds the display limit. Use the retained original drafts, workbook and ledger."
     save_ledger(output_path,ledger)
     return ledger

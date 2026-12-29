@@ -371,7 +371,7 @@ class BrowserUI(unittest.TestCase):
                 expect(page.locator("#report")).to_contain_text("Delivery record identified",timeout=90000)
                 expect(page.locator("#report-card")).to_contain_text("22-unreadable.pdf")
                 expect(page.locator("#report-card")).to_contain_text("23-wrong-format.pdf")
-                page.locator("#report").get_by_role("button",name="20-scan.pdf · page:1",exact=True).click()
+                page.locator("#report").get_by_role("button",name="20-scan.pdf · page:1",exact=True).first.click()
                 expect(page.locator("#prorec-source-dialog .source-image")).to_be_visible(timeout=15000)
                 from dify_backend import packet
                 self.assertIn(b"SYN-MATTER-UI",packet(model.call_args.args[1],request=True))

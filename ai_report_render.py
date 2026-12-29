@@ -188,7 +188,8 @@ def render_docx(text,source_names=None,visuals=None):
             table(d,value,source_names if not appendix else {},landscape)
             if wide:section_layout(d.add_section(WD_SECTION.NEW_PAGE),False);landscape=False
         else:
-            if value.casefold()=="evidence coverage":appendix=True
+            if re.match(r"^[1-7]\. ",value) and kind=="heading":appendix=False
+            if value.casefold() in ("evidence coverage","source register","louisiana statutory issue spotting — not legal determinations"):appendix=True
             aliases={} if appendix else source_names
             if i==0:
                 p=d.add_paragraph(style="Title");inline(p,value,aliases)
@@ -239,7 +240,8 @@ def render_pdf(text,source_names=None,visuals=None):
             # story at each table boundary so subsequent evidence is retained.
             sections.append((landscape,"".join(parts)));parts=[];landscape=False
         else:
-            if value.casefold()=="evidence coverage":appendix=True
+            if re.match(r"^[1-7]\. ",value) and kind=="heading":appendix=False
+            if value.casefold() in ("evidence coverage","source register","louisiana statutory issue spotting — not legal determinations"):appendix=True
             aliases={} if appendix else source_names
             tag="h1" if i==0 else "h2" if kind=="heading" else "h3" if kind=="subheading" else "p"
             prefix="• " if kind=="bullet" else ""

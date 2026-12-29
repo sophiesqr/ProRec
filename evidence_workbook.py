@@ -44,6 +44,11 @@ def evidence_workbook(ledger):
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
+    from investigative_layout import request_rows,SCOPE
+    items=request_rows(ledger)
+    if items:
+        add_sheet("Production status review",["Request file","Source ID","Original locator","Item marker","Exact wording","Verified coverage (local review)","Custodian assertion (separate)","User-reported custodian(s)","Original draft labels (unverified)","Review flags","Checked candidate locators","Lexical candidates","Qualification"],
+            ([r["file"],r["source_id"],r["locator"],r["marker"],r["wording"],r["verified_coverage"],r["custodian_assertion"],r["custodian_notes"],r["draft_labels"],r["review_flags"],r["candidate_refs"],r["lexical_refs"],SCOPE] for r in items),[50,35,28,15,100,40,60,40,75,75,80,80,100])
     delivery=ledger.get("delivery_register") or {}
     if delivery.get("rows"):
         add_sheet("Reported delivery register",["Version","Kind","Custodian (user supplied)","Request reference","Reported date","Time zone / qualification","Basis (unverified)","Filename","SHA-256","Qualification"],

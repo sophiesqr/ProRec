@@ -334,6 +334,8 @@ def report_text(ledger):
             lines.extend(x["source_id"]+" | "+x["locator"] for x in check["candidate_locations"][:(5 if focused else None)])
             if focused and len(check["candidate_locations"])>5:lines.append("Additional candidate locations in JSON ledger.")
     text="\n".join(lines)
+    from investigative_layout import organize
+    text=organize(text,ledger)
     if len(text)>MAX_CHARS:
         raise ValueError("Draft export exceeds size limit; use JSON evidence ledger")
     if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]",text):
@@ -346,7 +348,7 @@ def compact_review_appendices(text):
         line=lines[i]
         if line=="CITATION LOCATOR REVIEW — NOT FACTUAL VALIDATION":
             out.append(line);i+=1
-            while i<len(lines) and lines[i]!="LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS":
+            while i<len(lines) and lines[i]!="LOUISIANA STATUTORY ISSUE SPOTTING — NOT LEGAL DETERMINATIONS" and not re.match(r"^#{1,6}\s",lines[i]):
                 if not lines[i].endswith(" | LOCATOR FOUND"):out.append(lines[i])
                 i+=1
             out.append("See the JSON ledger for full per-citation locator results.")
