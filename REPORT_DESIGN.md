@@ -1,6 +1,6 @@
 # Investigation report design
 
-Use the conventions of a professional legal status report, not a generic AI response.
+Use the conventions of a professional legal status report, not a generic AI response. Organize principal material into seven sections: executive summary; production status by request and custodian; inventory and substantive timeline; discrepancies and competing explanations; procedural timeline and applicable law; human review/identity index; targeted follow-up. Existing draft headings, tables and unclassified material remain traceable in the report/appendices and original ledger. If a section has no separately supported material, state the limitation instead of inventing findings. Keep the independent status matrix separate from model-derived assertions.
 
 - Lead with scope, a concise substantive factual assessment, and actionable missing-record questions. Distinguish known evidence, competing explanations, and unverified leads. Keep the source-cited request reconciliation separate from a concise gap checklist, with a labeled category-count chart.
 - Separate underlying events from the records-request history. Use a dated visual spine and explicit source locators; retain an editable detailed table. Dates are not automatically findings of significance or evidence of sequence/causation. Keep uncertain date mentions separate.
