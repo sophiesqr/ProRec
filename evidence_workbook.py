@@ -44,6 +44,19 @@ def evidence_workbook(ledger):
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
+    if ledger.get("portable_history_warning"):
+        add_sheet("Continuation limitation",["Qualification"],[[ledger["portable_history_warning"]]],[110])
+    history=ledger.get("portable_continuation") or {}
+    if history:
+        add_sheet("Continuation sources",["Prior version","Filename","Prior source ID","Comparison","Prior category","Current category","Digest-matching current filenames","Qualification"],
+            ([history["prior_version"],r["path"],r["source_id"],r["status"],r["prior_category"],r["current_category"],r["same_digest_paths"],history["scope"]] for r in history["files"]),[15,55,35,55,22,22,80,100])
+        add_sheet("Continuation observations",["Prior version","Source ID","Locator","Marker","Excerpt digest","Comparison","Prior labels (historical)","Current labels","Prior candidate locators (not current citations)","Current candidate locators","Qualification"],
+            ([history["prior_version"],r["source_id"],r["locator"],r["marker"],r["excerpt_sha256"],r["status"],r["prior_labels"],r["current_labels"],r["prior_candidate_refs"],r["current_candidate_refs"],history["scope"]] for r in history["anchors"]),[15,35,30,18,66,55,60,60,80,80,100])
+        if history.get("older_versions"):
+            add_sheet("Older continuation sources",["Prior version","Filename","Source ID","Comparison","Prior category","Current category","Qualification"],
+                ([v["prior_version"],r["path"],r["source_id"],r["status"],r["prior_category"],r["current_category"],v["scope"]] for v in history["older_versions"] for r in v["files"]),[15,55,35,55,22,22,100])
+            add_sheet("Older continuation anchors",["Prior version","Source ID","Locator","Marker","Comparison","Prior labels","Current labels","Prior candidate locators (historical)","Qualification"],
+                ([v["prior_version"],r["source_id"],r["locator"],r["marker"],r["status"],r["prior_labels"],r["current_labels"],r["prior_candidate_refs"],v["scope"]] for v in history["older_versions"] for r in v["anchors"]),[15,35,30,18,55,60,60,80,100])
     if (ledger.get("matter_context") or {}).get("fields"):
         from matter_context import display_rows
         add_sheet("Matter details",["Field","User supplied (not verified evidence)"],display_rows(ledger["matter_context"]["fields"]),[35,100])

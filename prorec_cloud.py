@@ -326,6 +326,16 @@ class CloudWorkspace(prorec.base.Workspace):
                 dup.commit()
             j["reuse_extraction"]=True;j["parent_revision"]=parent_id
             j["matter_context"]=dict(parent.get("matter_context",{}));j["share_context"]=False
+            j["matter_key"]=parent.get("matter_key") or "MATTER-"+parent["id"];j["matter_version"]=parent.get("matter_version",1)+1
+            # Current parent snapshot becomes the portable predecessor too.
+            from matter_index import build_index
+            parent_output=parent["folder"]/"ai-ledger.json"
+            parent_ledger=json.loads(parent_output.read_text(encoding="utf-8")) if parent.get("ai_status",{}).get("state")=="complete" and parent_output.is_file() else None
+            try:j["portable_baseline"]=build_index(parent,parent_ledger)
+            except (ValueError,OSError,sqlite3.Error):
+                # A bounded export can fail without preventing same-session revision.
+                if parent.get("portable_baseline"):j["portable_baseline"]=parent["portable_baseline"]
+                j["portable_history_warning"]="Previous version could not be included in the bounded portable index. Preserve the prior report and ledger separately; same-session revision comparison remains available."
             j["rejected_uploads"]=dict(parent.get("rejected_uploads",{}))
             (j["folder"]/"revision.json").write_text(json.dumps({"parent_id":parent_id,"inherited_files":roles,"source_sha256":{name:manifest["files"][name]["sha256"] for name in roles}},ensure_ascii=False,indent=2),encoding="utf-8")
             return {"id":jid,"parent_id":parent_id,"inherited_roles":roles,"carried_files":len(roles),"carried_bytes":j["bytes"],"ai_calls_made":0,"scope":"Combined revision retains previous sources and results. A new AI analysis requires a new authorization and may analyze earlier records again."}
@@ -522,13 +532,14 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/guided/jobs", "/guided/matter-context", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
+                if path not in ("/guided/jobs", "/guided/matter-context", "/guided/matter-import", "/guided/matter-index", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
                 if method != "POST" or not secrets.compare_digest(inner.headers.get("X-LexAudit-Token",""), workspace.token):
                     return inner.js(403, {"error":"Session authorization required"})
-                if not 0 < length <= 65536:
+                from matter_index import MAX_INDEX_BYTES
+                if not 0 < length <= (MAX_INDEX_BYTES+65536 if path=="/guided/matter-import" else 65536):
                     return inner.js(400, {"error":"Invalid request size"})
                 try:
                     payload=json.loads(inner.rfile.read(length))
@@ -559,6 +570,15 @@ class Gateway(BaseHTTPRequestHandler):
                     if path=="/ai/extend":
                         return inner.js(200,workspace.extend_revision(payload.get("job_id"),payload.get("confirmed")))
                     job=workspace.get(payload["job_id"])
+                    if path=="/guided/matter-import":
+                        from matter_index import import_index
+                        if job["mode"]!="mixed" or job["state"]!="uploading" or job["files"] or job.get("parent_revision") or job.get("context_set") or job.get("portable_baseline"):
+                            raise ValueError("A fresh staged investigation is required")
+                        if payload.get("public_only") is not True:raise ValueError("Confirm public, non-sensitive files")
+                        baseline=import_index(payload.get("index"),payload.get("matter_key"),payload.get("same_matter"))
+                        job["portable_baseline"]=baseline;job["matter_key"]=baseline["matter_key"];job["matter_version"]=baseline["version"]+1
+                        job["matter_context"]=dict(baseline["context"]);job["share_context"]=False
+                        return inner.js(200,{"matter_key":job["matter_key"],"prior_version":baseline["version"],"source_count":len(baseline["sources"]),"external_calls_made":0})
                     if path=="/guided/matter-context":
                         from matter_context import merge
                         if job["state"]!="uploading" or payload.get("confirmed") is not True or type(payload.get("share_context")) is not bool:
@@ -570,6 +590,12 @@ class Gateway(BaseHTTPRequestHandler):
                         return inner.js(200,{"saved":True,"external_calls_made":0})
                     if job["state"] not in ("complete","failed") or not job["db"].is_file():
                         raise ValueError("Finished extraction attempt with an evidence database required")
+                    if path=="/guided/matter-index":
+                        from matter_index import build_index
+                        output=job["folder"]/"ai-ledger.json"
+                        if job.get("ai_status",{}).get("state")=="running":return inner.js(409,{"error":"Wait for active analysis before saving the index"})
+                        prior=json.loads(output.read_text(encoding="utf-8")) if job.get("ai_status",{}).get("state")=="complete" and output.is_file() else None
+                        return inner.js(200,build_index(job,prior))
                     if path in ("/guided/local-review","/guided/local-review-export"):
                         # Local screening uses no model credentials, allowance or external calls.
                         if not analysis_slot.acquire(blocking=False):
@@ -579,6 +605,9 @@ class Gateway(BaseHTTPRequestHandler):
                             review=build(job["db"],payload["request_ids"],payload["production_ids"],
                                 uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}))
                             if job.get("matter_context"):review["matter_context"]={"fields":job["matter_context"],"scope":"User-provided context; not independently verified documentary evidence.","included_in_authorized_ai_context":False}
+                            if job.get("portable_baseline"):
+                                from matter_index import compare,inventory as source_inventory
+                                review["portable_continuation"]=compare(job["portable_baseline"],source_inventory(job),review)
                             if path=="/guided/local-review-export":
                                 from evidence_workbook import evidence_workbook
                                 data=evidence_workbook(review)
@@ -683,9 +712,11 @@ class Gateway(BaseHTTPRequestHandler):
                                     prior_path=parent_job["folder"]/"ai-ledger.json"
                                     if parent_job.get("ai_status",{}).get("state")=="complete" and prior_path.is_file():
                                         prior_ledger=json.loads(prior_path.read_text(encoding="utf-8"))
+                                from matter_index import inventory as source_inventory
+                                baseline=job.get("portable_baseline")
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),matter_context=job.get("matter_context"),share_context=job.get("share_context",False),
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),matter_context=job.get("matter_context"),share_context=job.get("share_context",False),continuation_index=baseline,current_sources=source_inventory(job) if baseline else None,portable_history_warning=job.get("portable_history_warning"),
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
@@ -721,6 +752,13 @@ class Gateway(BaseHTTPRequestHandler):
                     result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}),matter_context=job.get("matter_context") if job.get("share_context") else None)
                     result["matter_context_included_in_ai_plan"]=bool(job.get("share_context") and job.get("matter_context"))
                     result["matter_context"]=dict(job.get("matter_context",{}))
+                    if job.get("portable_history_warning"):result["portable_history_warning"]=job["portable_history_warning"]
+                    if job.get("portable_baseline"):
+                        from matter_index import compare_sources,inventory as source_inventory
+                        from collections import Counter
+                        prior=job["portable_baseline"];files,_=compare_sources(prior,source_inventory(job))
+                        result["portable_baseline_review"]={"matter_key":prior["matter_key"],"prior_version":prior["version"],"counts":dict(Counter(r["status"] for r in files)),"files":files}
+
                     # Configuration availability only; never return credential values or allowance before operator authentication.
                     result["workflow_configured"]=bool(os.environ.get("DIFY_API_KEY") and os.environ.get("DIFY_API_URL","").rstrip("/")=="https://api.dify.ai/v1")
                     result["synthesis_configured"]=bool(os.environ.get("DIFY_SYNTHESIS_API_KEY"))

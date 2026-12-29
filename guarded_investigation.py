@@ -3,7 +3,7 @@ from browser_preflight import preflight
 from hybrid_investigation import investigate
 from pathlib import Path
 
-def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,mode="full",matter_context=None,share_context=False):
+def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consent,approved_calls,progress=None,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,mode="full",matter_context=None,share_context=False,continuation_index=None,current_sources=None,portable_history_warning=None):
     guard.check(secret,approved_calls,consent)
     from matter_context import validated
     matter_context=validated(matter_context)
@@ -16,7 +16,7 @@ def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consen
         if Path(output_path).exists():raise ValueError("Investigation output already exists")
         guard.reserve(secret,1,consent)
         return investigate(db_path,request_ids,production_ids,output_path,authorized=True,max_runs=1,focus_mode=True,
-            progress=progress,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context)
+            progress=progress,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context,continuation_index=continuation_index,current_sources=current_sources,portable_history_warning=portable_history_warning)
     if mode=="batch_only":
         calls=preview.get("batch_only_workflow_calls")
         if not calls or not preview["usable_evidence_preflight"] or not preview["within_batch_call_limit"]:
@@ -27,7 +27,7 @@ def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consen
         guard.reserve(secret,calls,consent)
         return investigate(db_path,request_ids,production_ids,output_path,authorized=True,max_runs=calls,
                            progress=progress,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,
-                           revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context,batch_only_mode=True)
+                           revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context,continuation_index=continuation_index,current_sources=current_sources,portable_history_warning=portable_history_warning,batch_only_mode=True)
     calls=preview["maximum_planned_workflow_calls"]
     grouped=not preview["full_evidence_synthesis_fits"]
     large_full=bool(preview.get("large_full_review"))
@@ -39,4 +39,4 @@ def execute(db_path,request_ids,production_ids,output_path,*,guard,secret,consen
         raise ValueError("Investigation output already exists")
     guard.reserve(secret,calls,consent)
     return investigate(db_path,request_ids,production_ids,output_path,authorized=True,
-                       max_runs=preview["batch_workflow_calls"],enable_synthesis=True,max_group_runs=preview["batch_workflow_calls"] if grouped and not large_full else 0,progress=progress,enable_targeted=grouped,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context,large_full_mode=large_full)
+                       max_runs=preview["batch_workflow_calls"],enable_synthesis=True,max_group_runs=preview["batch_workflow_calls"] if grouped and not large_full else 0,progress=progress,enable_targeted=grouped,uploaded_names=uploaded_names,rejected_uploads=rejected_uploads,revision_context=revision_context,prior_ledger=prior_ledger,matter_context=matter_context,share_context=share_context,continuation_index=continuation_index,current_sources=current_sources,portable_history_warning=portable_history_warning,large_full_mode=large_full)

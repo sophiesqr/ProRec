@@ -279,6 +279,50 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(b"SYN-CONTEXT" in packet(model.call_args.args[0],request=True),partial)
                 self.assertEqual(ledger["matter_context"]["fields"]["matter_id"],"SYN-CONTEXT")
                 self.assertEqual(ledger["matter_context"]["included_in_authorized_ai_context"],partial)
+                index=json.loads(post("/guided/matter-index",{"job_id":jid}))
+                self.assertEqual(index["version"],1)
+                self.assertEqual(index["context"]["matter_id"],"SYN-CONTEXT")
+                self.assertTrue(all("sha256" in r for r in index["sources"]))
+                self.assertNotIn(token,json.dumps(index))
+                self.assertEqual(call("/guided/matter-index",{"job_id":jid},cookie=other,token=token)[0],403)
+                # Fresh cookie and token, same matter explicitly confirmed. No AI
+                # calls: imported baseline is historical, never an evidence upload.
+                other_token=re.search(rb'const token="([^"]+)";',call("/",cookie=other)[2]).group(1).decode()
+                def other_post(path,value,expected=200):
+                    status,_,body=call(path,value,cookie=other,token=other_token)
+                    self.assertEqual(status,expected,body[:1000])
+                    return json.loads(body)
+                j2=other_post("/new",{"mode":"mixed","confirmed":True})["id"]
+                imp={"job_id":j2,"index":index,"same_matter":True,"public_only":True,"matter_key":index["matter_key"]}
+                other_post("/guided/matter-import",dict(imp,matter_key="WRONG"),400)
+                other_post("/guided/matter-import",imp)
+                other_post("/guided/matter-import",imp,400)
+                other_post("/guided/matter-context",{"job_id":j2,"confirmed":True,"fields":{"matter_id":"WRONG"},"share_context":False},400)
+                for name,data in (uploads[0],("new-copy.txt",b"SYNTHETIC COPY from independent source")):
+                    status,_,body=call("/upload/"+j2,data,cookie=other,token=other_token,raw=True,extra={"X-File-Name":name})
+                    self.assertEqual(status,200,body)
+                other_post("/categories/"+j2,{"request.txt":"request","new-copy.txt":"production"})
+                other_post("/start/"+j2,{})
+                def other_status():
+                    status,_,body=call("/status/"+j2,cookie=other,token=other_token)
+                    self.assertEqual(status,200,body)
+                    return json.loads(body)
+                self.assertEqual(wait(other_status,{"complete","failed"})["state"],"complete")
+                inv2=other_post("/ai/inventory",{"job_id":j2})
+                sel2={"job_id":j2,"request_ids":[x["id"] for x in inv2 if x["path"]=="request.txt"],"production_ids":[x["id"] for x in inv2 if x["path"]!="request.txt"]}
+                prev2=other_post("/ai/preflight",sel2)
+                self.assertFalse(prev2["matter_context_included_in_ai_plan"])
+                self.assertEqual(prev2["portable_baseline_review"]["counts"]["Identical indexed bytes"],1)
+                self.assertIn("Prior source missing",prev2["portable_baseline_review"]["counts"])
+                local2=other_post("/guided/local-review",sel2)
+                self.assertEqual(local2["portable_continuation"]["prior_version"],1)
+                next_index=other_post("/guided/matter-index",{"job_id":j2})
+                self.assertEqual(next_index["matter_key"],index["matter_key"])
+                self.assertEqual(next_index["version"],2)
+                self.assertEqual(next_index["history"][0]["sources"],index["sources"])
+                model.assert_called_once()
+                other_post("/session/delete",{"confirm_delete":True})
+
                 post("/guided/matter-context",context,400)
 
                 source_id=next(d["id"] for d in ledger["manifest"]["documents"] if d["path"]=="contract.txt")

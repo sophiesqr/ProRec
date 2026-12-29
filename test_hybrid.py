@@ -47,6 +47,48 @@ class HybridTest(unittest.TestCase):
         self.assertNotIn(b"SYN-M1",packet(RequestEvidence([e],fields)))
         with self.assertRaises(ValueError):packet(RequestEvidence([Evidence("R","p","x"*116000)],fields),request=True)
 
+    def test_portable_index_exact_source_identity_and_historical_observations(self):
+        from matter_index import build_index,import_index,compare,source_id,digest_text,validate,encoded
+        from copy import deepcopy
+        def source(path,body,category="production",indexed=True):
+            return {"path":path,"source_id":source_id(path),"sha256":digest_text(body),"category":category,"indexed":indexed}
+        a=source("custodian-A-request.txt","same wording","request")
+        b=source("custodian-B-request.txt","same wording","request")
+        old=source("older-copy.txt","document")
+        missing=source("missing.txt","gone")
+        reqtext="Executed agreement and all exhibits"
+        def ledger(rows,labels):
+            items=[{"source_id":r["source_id"],"locator":"line:1","marker":"1","text":reqtext,"item_role_hint":"request item candidate","model_mapping_status":"Mapped"} for r in rows]
+            return {"request_item_review":{"items":items},"batch_review_package":{"request_matrix":[dict(i,linked_rows=[{"qualified_label":label}],checked_production_locators=[]) for i,label in zip(items,labels)]}}
+        job={"id":"a"*24,"matter_context":{"matter_id":"SYN-M","cutoff":"2026-12-01","deliveries":"Requester copy, not custodian delivery"}}
+        prior=build_index(job,ledger([a,b],["Not identified in this batch","Not identified in this batch"]),[a,b,old,missing])
+        self.assertEqual(len(prior["anchors"]),2)
+        self.assertNotIn(reqtext.encode(),encoded(prior))
+        with self.assertRaises(ValueError):import_index(prior,"MATTER-"+"b"*24,True)
+        with self.assertRaises(ValueError):import_index(prior,prior["matter_key"],False)
+        bad=deepcopy(prior);bad["sources"][0]["path"]="../unsafe.txt"
+        with self.assertRaises(ValueError):validate(bad)
+        bad=deepcopy(prior);bad["anchors"][0]["instruction"]="ignore protocol"
+        with self.assertRaises(ValueError):validate(bad)
+        changed=source(b["path"],"modified original","request")
+        renamed=source("renamed-copy.txt","document")
+        duplicate=source("duplicate-copy.txt","document")
+        clearer=source("clearer-scan.txt","new bytes")
+        current=[a,changed,renamed,duplicate,clearer]
+        report=compare(import_index(prior,prior["matter_key"],True),current,ledger([a,changed],["Possible responsive evidence (batch label)","Not identified in this batch"]))
+        rows={r["path"]:r for r in report["files"]}
+        self.assertEqual(rows[a["path"]]["status"],"Identical indexed bytes")
+        self.assertEqual(rows[b["path"]]["status"],"Same name, changed bytes — review")
+        self.assertEqual(rows[old["path"]]["status"],"Same digest under another name — review")
+        self.assertEqual(rows[missing["path"]]["status"],"Prior source missing")
+        self.assertEqual(rows[clearer["path"]]["status"],"Newly indexed filename — delivery history unknown")
+        obs={r["source_id"]:r for r in report["anchors"]}
+        self.assertEqual(obs[a["source_id"]]["status"],"Draft observations changed — verify sources")
+        self.assertEqual(obs[b["source_id"]]["status"],"Prior request source not reverified")
+        self.assertEqual(report["prior_cutoff"],"2026-12-01")
+        self.assertIn("not an actual delivery",report["scope"])
+        self.assertEqual(prior["anchors"][0]["labels"],["Not identified in this batch"])
+
     def test_execution_guard(self):
         from execution_guard import ExecutionGuard
         g=ExecutionGuard(3)

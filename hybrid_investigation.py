@@ -4,7 +4,7 @@ from cross_batch import fingerprint,reconcile_ledger,save_ledger
 from dify_backend import BatchValidationError,DifyClient,WorkflowError,packet
 from dify_synthesis import SynthesisClient
 
-def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False,batch_only_mode=False,matter_context=None,share_context=False):
+def investigate(db_path,request_ids,production_ids,output_path,*,authorized=False,max_runs=1,budget=120000,enable_synthesis=False,max_group_runs=0,progress=None,enable_targeted=False,uploaded_names=None,rejected_uploads=None,revision_context=None,prior_ledger=None,focus_mode=False,large_full_mode=False,batch_only_mode=False,matter_context=None,share_context=False,continuation_index=None,current_sources=None,portable_history_warning=None):
     from matter_context import validated
     matter_context=validated(matter_context)
     if type(share_context) is not bool:raise ValueError("Invalid context transfer choice")
@@ -175,5 +175,9 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         ledger["revision_review"]=revision_review(revision_context,prior_ledger,ledger)
     if matter_context:
         ledger["matter_context"]={"fields":matter_context,"scope":"User-provided context; not independently verified documentary evidence.","included_in_authorized_ai_context":share_context}
+    if continuation_index:
+        from matter_index import compare
+        ledger["portable_continuation"]=compare(continuation_index,current_sources,ledger)
+    if portable_history_warning:ledger["portable_history_warning"]=portable_history_warning
     save_ledger(output_path,ledger)
     return ledger

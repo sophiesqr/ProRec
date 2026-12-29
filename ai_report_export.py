@@ -70,6 +70,16 @@ def report_text(ledger):
             lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
             if batch_review:
                 lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
+    if ledger.get("portable_history_warning"):lines.append(ledger["portable_history_warning"])
+    history=ledger.get("portable_continuation") or {}
+    if history:
+        lines.extend(["## Saved matter continuation — historical comparison",history["scope"],f"Prior version {history['prior_version']}; saved {history['prior_saved_at']}; prior cutoff {history.get('prior_cutoff') or 'unknown'}.",
+                      "; ".join(f"{state}: {count}" for state,count in history["file_counts"].items()) or "No prior source inventory."])
+        for row in history["files"][:30]:lines.append("• "+row["path"]+" — "+row["status"])
+        lines.append("Prior request anchors: "+"; ".join(f"{state}: {count}" for state,count in history["anchor_counts"].items()))
+        if history.get("older_versions"):lines.append(f"{len(history['older_versions'])} earlier version comparisons retained in the workbook and ledger; no prior unresolved observation is erased.")
+        lines.append("Full file comparison and prior/current draft labels are retained in the workbook and JSON ledger. Historical references are not current citations.")
+        lines.append("")
     if (ledger.get("matter_context") or {}).get("fields"):
         from matter_context import display_rows
         lines.extend(["## Matter details (user supplied)", "Unverified context, not documentary evidence."])
