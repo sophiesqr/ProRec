@@ -129,7 +129,7 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(len(cloud.sessions),before)
                 status,h,body=call("/demo/export/html")
                 self.assertEqual(status,200)
-                self.assertIn(b"Captured 38 of 38 cited source units",body)
+                self.assertIn(b"Captured 114 of 114 cited source units",body)
                 self.assertEqual(len(cloud.sessions),before)
                 fresh_status,fresh_headers,fresh_page=call("/guided")
                 self.assertEqual(fresh_status,200)

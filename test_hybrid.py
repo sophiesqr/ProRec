@@ -599,9 +599,24 @@ class HybridTest(unittest.TestCase):
                 self.assertEqual(sum(len(p.get_images()) for p in pdf),4)
                 for phrase in ("Additional evidence discovery leads","Other records mentioning the identifier","Incomplete fields and additional record references","People and roles to verify","Recommended Follow-Up","Visual summary","Illustrative example"):
                     self.assertIn(phrase,text)
+                # Multi-table Story regression: the source register and all
+                # later sections must survive PDF pagination.
+                appendix=text.split("Evidence Coverage",1)[-1]
+                for record in ("SYN-CONTRACT","SYN-REGISTER","SYN-ESTIMATE","Citation Locator Review"):
+                    self.assertIn(record,appendix)
             ledger=__import__("json").loads((root/"fictional_ledger.json").read_text())
             self.assertEqual(ledger["citation_review"]["unresolved"],0)
             self.assertTrue(ledger["illustrative_preview"])
+            self.assertEqual(ledger["request_item_review"]["mapped_item_candidates"],14)
+            self.assertEqual(len(ledger["manifest"]["documents"]),26)
+            self.assertEqual(ledger["demo_metrics"]["remaining_variance"],300)
+            self.assertEqual(ledger["demo_metrics"]["second_difference"],150)
+            self.assertEqual(ledger["demo_metrics"]["reversal"],-19800)
+            self.assertEqual(ledger["demo_metrics"]["net_register"],19800)
+            self.assertEqual(ledger["procurement_review"]["findings"][0]["calendar_days"],8)
+            self.assertEqual(ledger["procurement_review"]["findings"][0]["earlier_or_same_day_approvals"][0]["record_id"],"AP-518")
+            from guided_ui import static_demo_html
+            self.assertEqual(Path("index.html").read_text(),static_demo_html())
     def test_batch_comparison_keeps_positive_citation_leads_and_unknown_statuses(self):
         from batch_comparison import compare,summary_text
         def report(rows):

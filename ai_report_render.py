@@ -218,7 +218,10 @@ def render_pdf(text,source_names=None,visuals=None):
                 tag="th" if j==0 else "td"
                 parts.append("<tr>"+"".join(f"<{tag}>"+markup(display_column(cell,source_names) if j==0 else cell,{} if appendix else source_names)+f"</{tag}>" for cell in row)+"</tr>")
             parts.append("</table>")
-            if landscape:sections.append((True,"".join(parts)));parts=[];landscape=False
+            # MuPDF Story pagination can silently skip headings and rows when
+            # multiple independently paginated tables share one story. End the
+            # story at each table boundary so subsequent evidence is retained.
+            sections.append((landscape,"".join(parts)));parts=[];landscape=False
         else:
             if value.casefold()=="evidence coverage":appendix=True
             aliases={} if appendix else source_names
