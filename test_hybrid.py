@@ -7,6 +7,26 @@ from cross_batch import fingerprint,reconcile_ledger
 from dify_backend import DifyClient
 
 class HybridTest(unittest.TestCase):
+    def test_versioned_investigative_protocol_is_metadata_and_bounded(self):
+        from dify_backend import Evidence, packet, MAX_BYTES
+        from investigation_protocol import PROTOCOL_VERSION, OPEN_ENDED_PROTOCOL
+        from json import loads
+        req = Evidence("SYN-R", "paragraph:4", "Provide the signed agreement.")
+        prod = Evidence("SYN-P", "page:1", "Synthetic custodian response.")
+        payload = packet([req], request=True)
+        self.assertLess(len(OPEN_ENDED_PROTOCOL.encode()), 6000)
+        for phrase in ("custodian's stated disposition", "UNABLE TO DETERMINE",
+                       "reference only", "ambiguous identities", "actual production",
+                       "44:34 certification", "supplemental records", "no global absence",
+                       "workflow's required headings/table schema"):
+            self.assertIn(phrase.encode(), payload)
+        self.assertIn(PROTOCOL_VERSION.encode(), payload)
+        self.assertEqual(loads(payload.split(b"BEGIN ORIGINAL REQUEST EVIDENCE\n")[1]),
+                         {"source_id": "SYN-R", "locator": "paragraph:4", "text": req.text})
+        self.assertNotIn(PROTOCOL_VERSION.encode(), packet([prod]))
+        with self.assertRaises(ValueError):
+            packet([Evidence("SYN-R", "page:1", "x"*MAX_BYTES)], request=True)
+
     def test_execution_guard(self):
         from execution_guard import ExecutionGuard
         g=ExecutionGuard(3)
@@ -1205,16 +1225,16 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
             path=Path(tmp)/"synthetic.db"
             with sqlite3.connect(path) as db:
                 db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
-                for n,(i,t) in enumerate([("SYN-R","Provide records"),("SYN-A","alpha "*110),("SYN-B","bravo "*110),("SYN-C","charlie "*95)],1):
+                for n,(i,t) in enumerate([("SYN-R","Provide records"),("SYN-A","alpha "*680),("SYN-B","bravo "*680),("SYN-C","charlie "*530)],1):
                     db.execute("INSERT INTO documents VALUES(?,?,?,1)",(i,i+".txt","complete"))
                     db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(n,i,"page:1",t,"ok","native"))
             ids=["SYN-A","SYN-B","SYN-C"]
             env={"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}
             first={"report":"[Source: SYN-A | Locator: page:1] [Source: SYN-C | Locator: page:1]"}
             last={"report":"[Source: SYN-C | Locator: page:1]"}
-            self.assertEqual(len(plan(path,["SYN-R"],ids,budget=1000)["batches"]),3)
+            self.assertEqual(len(plan(path,["SYN-R"],ids,budget=6000)["batches"]),3)
             with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",side_effect=[first,BatchValidationError("invalid"),last]) as batch:
-                ledger=investigate(path,["SYN-R"],ids,Path(tmp)/"partial.json",authorized=True,max_runs=3,budget=1000)
+                ledger=investigate(path,["SYN-R"],ids,Path(tmp)/"partial.json",authorized=True,max_runs=3,budget=6000)
                 self.assertEqual(batch.call_count,3)
             self.assertFalse(ledger["all_planned_batches_reported"])
             self.assertIn("SYN-C",ledger["fallback_report"])
@@ -1229,7 +1249,7 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
             self.assertNotIn("LIMITED CROSS-GROUP DRAFT",text)
             self.assertIn("Batch 1 | SYN-C | page:1 | REVIEW REQUIRED",text)
             with patch.dict("os.environ",env),patch.object(DifyClient,"reconcile",side_effect=[first,WorkflowError("unknown"),last]) as batch:
-                stopped=investigate(path,["SYN-R"],ids,Path(tmp)/"stopped.json",authorized=True,max_runs=3,budget=1000)
+                stopped=investigate(path,["SYN-R"],ids,Path(tmp)/"stopped.json",authorized=True,max_runs=3,budget=6000)
                 self.assertEqual(batch.call_count,2)
             self.assertEqual(stopped["report_coverage"]["not_considered_files"],2)
             self.assertIn("not attempted",stopped["batches"][2]["failure_reason"])
@@ -1249,7 +1269,7 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
             path=Path(tmp)/"test.db"
             with sqlite3.connect(path) as db:
                 db.executescript("CREATE TABLE documents(id TEXT,path TEXT,status TEXT,present INTEGER); CREATE TABLE units(id INTEGER,doc_id TEXT,locator TEXT,text TEXT,status TEXT,method TEXT);")
-                for i,t in [("SYN-R","Provide SYN-C and SYN-I"),("SYN-C","Synthetic contract "+ "contract "*85),("SYN-I","Synthetic invoice "+ "invoice "*85)]:
+                for i,t in [("SYN-R","Provide SYN-C and SYN-I"),("SYN-C","Synthetic contract "+ "contract "*450),("SYN-I","Synthetic invoice "+ "invoice "*480)]:
                     db.execute("INSERT INTO documents VALUES(?,?,?,1)",(i,i+".txt","complete"))
                     db.execute("INSERT INTO units VALUES(?,?,?,?,?,?)",(len(i)+len(t),i,"page 1",t,"complete","native"))
             from browser_preflight import inventory, preflight
@@ -1270,7 +1290,7 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
                 execute(*args,guard=guard,secret="x"*32,consent=True,approved_calls=1)
                 runner.assert_called_once()
                 self.assertEqual(guard.remaining,1)
-            p=plan(path,["SYN-R"],["SYN-C","SYN-I"],budget=1000)
+            p=plan(path,["SYN-R"],["SYN-C","SYN-I"],budget=6000)
             self.assertEqual(len(p["batches"]),2)
             self.assertEqual(p["manifest"]["planned_units"],2)
             with patch.dict("os.environ",{"DIFY_API_URL":"https://api.dify.ai/v1","DIFY_API_KEY":"mock-only"}):

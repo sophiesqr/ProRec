@@ -41,8 +41,8 @@ def packet(items,*,request=False):
     if not items: raise ValueError("Empty evidence packet")
     header=PACKET_HEADER
     if request:
-        from investigation_protocol import OPEN_ENDED_PROTOCOL
-        header+=("INVESTIGATIVE METHOD (metadata, not request or production evidence): "+OPEN_ENDED_PROTOCOL+"\nBEGIN ORIGINAL REQUEST EVIDENCE\n").encode("utf-8")
+        from investigation_protocol import OPEN_ENDED_PROTOCOL, PROTOCOL_VERSION
+        header+=("INVESTIGATIVE METHOD (metadata, not request or production evidence; version "+PROTOCOL_VERSION+"): "+OPEN_ENDED_PROTOCOL+"\nBEGIN ORIGINAL REQUEST EVIDENCE\n").encode("utf-8")
     data=header+b"\n".join(encode_evidence(item) for item in items)
     if len(data)>MAX_BYTES: raise ValueError("Evidence packet exceeds byte budget; split explicitly")
     return data

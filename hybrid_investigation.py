@@ -46,6 +46,8 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
             break
     notify("reconciliation",sum(r["status"]=="succeeded" for r in results))
     ledger=reconcile_ledger(p,results)
+    from investigation_protocol import PROTOCOL_VERSION
+    ledger["investigative_protocol_version"]=PROTOCOL_VERSION
     source_names={d["id"]:d["path"] for d in ledger["manifest"]["documents"]}
     from global_evidence_index import build_index
     ledger["global_report_candidate"]=None
