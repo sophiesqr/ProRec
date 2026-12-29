@@ -44,14 +44,14 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <details id="access-details"><summary>Authorized AI analysis</summary><p>Enter your private ProRec access code to run live AI. The code is not a provider API key.</p>
 <label>AI access code <input id="secret" type="password" autocomplete="off"></label>
 <label><input id="consent" type="checkbox"> I authorize sending the selected public, non-sensitive evidence to the AI service and understand possible charges.</label>
-<button id="run" disabled>Run AI investigation</button><p id="run-help" class="small muted" role="status"></p></details>
+<button id="allowance-check" class="secondary" disabled>Check available AI calls</button> <button id="run" disabled>Run AI investigation</button><p id="allowance-status" class="notice small" role="status" hidden></p><p id="run-help" class="small muted" role="status"></p></details>
 <p class="small"><a id="preliminary" target="_blank" rel="noopener noreferrer">Optional: preliminary rule-based review (not the AI report)</a></p></div>
 <p id="analysis-status" role="status"></p><button id="check-status" class="secondary" hidden>Check analysis status</button></section>
 <section id="local-card" class="card" hidden><span class="pill">Local evidence inventory • no AI</span><h2>Local evidence review</h2><p class="notice">Candidate leads across usable extracted text only. The browser preview is bounded; the workbook retains available detailed candidate rows. No AI calls, final responsiveness conclusions or legal findings.</p><div class="choice"><button id="local-xlsx" class="secondary">Download local evidence workbook</button><button id="local-close" class="secondary">Close local review</button></div><section id="local-gaps"></section><article id="local-report"></article><div id="local-details"></div></section>
 <section id="report-card" class="card" hidden><span class="pill">AI investigative draft • verify findings</span><h2>3. Your investigative report</h2><p id="report-summary" class="notice"></p><div class="choice"><button id="word">Download Word report</button><button id="pdf" class="secondary">Download PDF</button><button id="xlsx" class="secondary">Download evidence workbook</button><button id="html" class="secondary">Download clickable verification report</button><button id="ledger" class="secondary">Download JSON ledger</button><button id="add-more" class="secondary">Add supplemental records</button></div><section id="gaps"></section><article id="report"></article><div id="details"></div></section>
 <p id="error" class="error" role="alert" hidden></p><div class="choice"><button id="delete" class="secondary">Delete local session files</button></div><p class="muted small">Local files expire after inactivity (typically one hour in this alpha); download your reports before leaving. Local deletion does not erase external AI-provider data.</p><p class="muted small">__BUILD_CAPTION__</p></main>
 <script>
-"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,focusPrepared=null,batchPrepared=null,localSelection=null,inventory=[],pollGeneration=0,revisionParent=null;
+"use strict";const token=__TOKEN__,$=id=>document.getElementById(id);let job=null,staged=false,busy=false,prepared=null,focusPrepared=null,batchPrepared=null,localSelection=null,inventory=[],pollGeneration=0,revisionParent=null,checkingAllowance=false,allowanceSnapshot=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fail(message){$("error").hidden=false;$("error").textContent=message}
 function clearError(){$("error").hidden=true;$("error").textContent=""}
@@ -62,7 +62,7 @@ async function api(path,payload,raw=null,name=null){
  if(raw!==null){options.body=raw;options.headers["Content-Type"]="application/octet-stream";options.headers["X-File-Name"]=encodeURIComponent(name);}
  else if(payload!==undefined){options.body=JSON.stringify(payload);options.headers["Content-Type"]="application/json";}
  const r=await fetch(path,options);let d;try{d=await r.json()}catch(_){throw Error("The server response could not be read. Check investigation status before retrying.");}
- if(!r.ok){const e=Error(d.error||"Request failed");e.status=r.status;throw e;}return d;
+ if(!r.ok){const e=Error(d.error||"Request failed");e.status=r.status;e.code=d.code;e.requested_calls=d.requested_calls;e.remaining_calls=d.remaining_calls;e.external_calls_made=d.external_calls_made;throw e;}return d;
 }
 const inputs=[["request-files","request"],["production-files","production"],["correspondence-files","correspondence"]];
 function files(){return inputs.flatMap(([id,category])=>Array.from($(id).files,file=>({file,category})));}
@@ -141,13 +141,13 @@ async function loadInventory(){
  const row=document.createElement("label");row.textContent=d.path+" ("+d.status+") ";const select=document.createElement("select");select.dataset.id=d.id;
  for(const [value,label] of [["","Choose role"],["request","Records request"],["production","Production or correspondence"]]){const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);}
  if(["request","production"].includes(d.suggested_role))select.value=d.suggested_role;else unknown=true;
- row.append(select);$("role-review").append(row);select.onchange=()=>{prepared=null;focusPrepared=null;localSelection=null;$("local-card").hidden=true;$("plan").hidden=true;$("prepare").hidden=false;};
+ row.append(select);$("role-review").append(row);select.onchange=()=>{prepared=null;focusPrepared=null;batchPrepared=null;clearAllowance();localSelection=null;$("local-card").hidden=true;$("plan").hidden=true;$("prepare").hidden=false;};
  }
  $("prepare").hidden=!unknown;$("local-review-open").hidden=false;
  if(!unknown)await prepare();
 }
 async function prepare(){
- clearError();prepared=null;focusPrepared=null;batchPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
+ clearError();clearAllowance();prepared=null;focusPrepared=null;batchPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
  const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
  try{const p=await api("/ai/preflight",selection);if(job!==selection.job_id)return;$("plan").hidden=false;
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
@@ -190,18 +190,57 @@ $("local-xlsx").onclick=async()=>{
  }catch(e){fail(e.message)}finally{button.disabled=false;}
 };
 $("prepare").onclick=prepare;
-$("focus-option").onclick=()=>{if(!focusPrepared)return;const f=focusPrepared.focus;prepared={...focusPrepared};delete prepared.focus;$("plan-summary").textContent="Ready for limited focused AI review: 1 workflow call, "+f.selected_units+" of "+f.total_units+" original evidence units. This is not a complete investigation; excluded evidence may be responsive."; $("access-details").open=true;updateRun();};
-$("batch-option").onclick=()=>{if(!batchPrepared)return;prepared={...batchPrepared};$("plan-summary").textContent="Ready for all-batch AI reading: "+prepared.approved_calls+" workflow calls. Every eligible batch is read once; no final AI synthesis or global absence conclusion. No AI calls have been made.";$("access-details").open=true;updateRun();};
-function updateRun(){
- const hasCode=$("secret").value.length>0,consent=$("consent").checked;
- $("run").disabled=!(prepared&&hasCode&&consent);
- $("run-help").textContent=!prepared?"Choose a ready analysis plan first.":!hasCode?"Enter your private ProRec access code.":!consent?"Check the consent box to authorize external AI processing.":"Ready: click Run AI investigation.";
+$("focus-option").onclick=()=>{if(!focusPrepared||busy||checkingAllowance)return;clearError();clearAllowance();const f=focusPrepared.focus;prepared={...focusPrepared};delete prepared.focus;$("plan-summary").textContent="Ready for limited focused AI review: 1 workflow call, "+f.selected_units+" of "+f.total_units+" original evidence units. This is not a complete investigation; excluded evidence may be responsive."; $("access-details").open=true;updateRun();};
+$("batch-option").onclick=()=>{if(!batchPrepared||busy||checkingAllowance)return;clearError();clearAllowance();prepared={...batchPrepared};$("plan-summary").textContent="Ready for all-batch AI reading: "+prepared.approved_calls+" workflow calls. Every eligible batch is read once; no final AI synthesis or global absence conclusion. No AI calls have been made.";$("access-details").open=true;updateRun();};
+function clearAllowance(){allowanceSnapshot=null;$("allowance-status").hidden=true;$("allowance-status").textContent="";}
+function showAllowance(value){
+ const remaining=value.remaining_calls,requested=value.requested_calls;
+ if(!Number.isInteger(remaining)||remaining<0||remaining>30||!Number.isInteger(requested)||requested<1||requested>30)return false;
+ allowanceSnapshot={remaining,requested,job};
+ const fits=requested<=remaining;
+ let next=fits?"This plan fits the current process allowance. The balance may change before execution; a separate confirmation is still required.":
+ remaining===0?"No live AI calls remain. Use Review local evidence (no AI). To reset the process allowance, save any reports and keep your original files, then have the service operator adjust the Render allowance or restart the service. Restarting may clear temporary uploads.":
+ "This plan cannot start. "+(focusPrepared&&requested>1?"Choose the explicitly limited one-call focused initial review, or another plan that fits. Focused review omits evidence and cannot establish overall completeness. ":"Choose another plan that fits. ")+(batchPrepared&&batchPrepared.approved_calls<=remaining&&batchPrepared.approved_calls!==requested?"The all-batch reading option fits the last checked allowance. ":"")+"Otherwise save your reports and ask the operator to reset the service allowance; temporary uploads may be lost.";
+ $("allowance-status").textContent=requested+" planned AI workflow call"+(requested===1?"":"s")+" · "+remaining+" remaining in this server process. No new AI calls made by this check/rejected attempt. "+next+" This is not your AI provider credit balance.";
+ $("allowance-status").hidden=false;return true;
 }
-$("secret").oninput=updateRun;$("consent").onchange=updateRun;
-$("run").onclick=async()=>{if(!prepared||!$("consent").checked)return;clearError();if(!confirm("Authorize up to "+prepared.approved_calls+" AI workflow calls and possible charges?"))return;
- const payload={...prepared,operator_secret:$("secret").value,consent:true};busy=true;$("run").disabled=true;$("analysis-status").textContent="Submitting authorized investigation…";
- try{await api("/ai/execute",payload);busy=false;$("secret").value="";prepared=null;if(job===payload.job_id)await monitorAI();}
- catch(e){busy=false;if(job===payload.job_id){$("secret").value="";prepared=null;fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;}}
+function updateRun(){
+ const hasCode=$("secret").value.length>0,consent=$("consent").checked,ready=!!(prepared&&hasCode&&consent&&!busy&&!checkingAllowance);
+ const blocked=!!(allowanceSnapshot&&allowanceSnapshot.job===job&&prepared&&prepared.approved_calls>allowanceSnapshot.remaining);
+ $("allowance-check").disabled=!ready;
+ $("run").disabled=!ready||blocked;
+ $("run-help").textContent=busy?"Submitting authorized investigation…":checkingAllowance?"Checking the process allowance without running AI…":!prepared?"Choose a ready analysis plan first.":!hasCode?"Enter your private ProRec access code.":!consent?"Check the consent box to authorize external AI processing.":blocked?"This plan exceeds the last checked allowance. Choose a smaller plan or check again.":"Ready: check available calls or click Run AI investigation.";
+}
+$("secret").oninput=()=>{clearAllowance();updateRun();};
+$("consent").onchange=()=>{clearAllowance();updateRun();};
+$("allowance-check").onclick=async()=>{
+ if(!prepared||!$("secret").value||!$("consent").checked||checkingAllowance||busy)return;
+ clearError();clearAllowance();const selected=prepared,secret=$("secret").value;
+ checkingAllowance=true;updateRun();
+ try{
+  const snapshot=await api("/ai/allowance",{job_id:selected.job_id,approved_calls:selected.approved_calls,operator_secret:secret,consent:true});
+  if(prepared===selected&&job===selected.job_id&&$("secret").value===secret&&$("consent").checked){
+   if(snapshot.requested_calls!==selected.approved_calls||snapshot.external_calls_made!==0||!showAllowance(snapshot))throw Error("Allowance response could not be verified.");
+  }
+ }catch(e){if(prepared===selected&&job===selected.job_id)fail("Could not check the allowance. No analysis was requested. "+e.message);}
+ finally{checkingAllowance=false;updateRun();}
+};
+$("run").onclick=async()=>{
+ if(!prepared||!$("secret").value||!$("consent").checked||busy||checkingAllowance||$("run").disabled)return;
+ clearError();if(!confirm("Authorize up to "+prepared.approved_calls+" AI workflow calls and possible charges?"))return;
+ const payload={...prepared,operator_secret:$("secret").value,consent:true};busy=true;updateRun();$("analysis-status").textContent="Submitting authorized investigation…";
+ try{await api("/ai/execute",payload);busy=false;$("secret").value="";prepared=null;clearAllowance();updateRun();if(job===payload.job_id)await monitorAI();}
+ catch(e){busy=false;if(job===payload.job_id){
+  $("secret").value="";
+  if(e.status===403&&e.code==="allowance_exhausted"&&e.external_calls_made===0&&e.requested_calls===payload.approved_calls&&showAllowance(e)){
+   // Known rejection, no worker or external calls. Preserve the plan and
+   // files; the user can choose a smaller plan and authorize separately.
+   $("analysis-status").textContent="AI investigation did not start; your indexed records are still available.";
+   $("check-status").hidden=true;updateRun();$("allowance-status").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }else{
+   prepared=null;clearAllowance();updateRun();fail(e.message+" Check the analysis status before retrying.");$("check-status").hidden=false;
+  }
+ }}
 };
 async function monitorAI(){
  $("add-more-review").hidden=true;const selected=job,generation=++pollGeneration;step(2);$("progress").hidden=false;

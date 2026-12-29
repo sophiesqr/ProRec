@@ -18,6 +18,23 @@ class HybridTest(unittest.TestCase):
             with self.assertRaises(ValueError): g.reserve("x"*32,2,True)
             self.assertEqual(g.remaining,1)
             with self.assertRaises(ValueError): ExecutionGuard().reserve("x"*32,1,True)
+    def test_authorized_allowance_snapshot_and_typed_rejection(self):
+        from execution_guard import ExecutionGuard,AllowanceExhausted
+        with patch.dict("os.environ",{"PROREC_OPERATOR_SECRET":"x"*32}):
+            g=ExecutionGuard(2)
+            for secret,consent,calls in [("wrong",True,3),("x"*32,False,3),("x"*32,True,31)]:
+                with self.assertRaises(ValueError) as caught:g.availability(secret,calls,consent)
+                self.assertNotIsInstance(caught.exception,AllowanceExhausted)
+                self.assertFalse(hasattr(caught.exception,"remaining"))
+            self.assertEqual(g.availability("x"*32,3,True),{"requested_calls":3,"remaining_calls":2,"fits":False,"external_calls_made":0})
+            self.assertEqual(g.remaining,2)
+            with self.assertRaises(AllowanceExhausted) as caught:g.reserve("x"*32,3,True)
+            self.assertEqual(caught.exception.response()["remaining_calls"],2)
+            self.assertEqual(caught.exception.response()["external_calls_made"],0)
+            self.assertEqual(g.reserve("x"*32,2,True),0)
+            self.assertEqual(g.availability("x"*32,1,True)["remaining_calls"],0)
+            with self.assertRaises(AllowanceExhausted):g.reserve("x"*32,1,True)
+            self.assertEqual(g.remaining,0)
     def test_limited_cross_group(self):
         from dify_backend import Evidence
         from cross_group_synthesis import synthesize_selected

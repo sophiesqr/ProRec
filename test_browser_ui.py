@@ -487,6 +487,56 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(runs[0]["mode"],"batch_only");self.assertEqual(runs[0]["approved_calls"],3)
             browser.close()
 
+    def test_guided_allowance_check_and_known_rejection_preserve_records(self):
+        from guided_ui import guided_html
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
+            page=browser.new_page();calls=[];runs=[];checks=[]
+            def reply(route):
+                path=route.request.url.split("test.invalid")[-1];calls.append(path)
+                if path=="/guided":route.fulfill(content_type="text/html",body=guided_html("test"))
+                elif path=="/new":route.fulfill(json={"id":"SYN-ALLOWANCE"})
+                elif path.startswith(("/upload/","/categories/","/start/")):route.fulfill(json={"ok":True})
+                elif path.startswith("/status/"):route.fulfill(json={"state":"complete","message":"Extraction complete"})
+                elif path=="/ai/inventory":route.fulfill(json=[{"id":"SYN-R","path":"request.txt","status":"complete","suggested_role":"request"},{"id":"SYN-P","path":"production.txt","status":"review","suggested_role":"production"}])
+                elif path=="/ai/preflight":route.fulfill(json={"usable_evidence_preflight":True,"strict_extraction_preflight":False,"within_batch_call_limit":True,"maximum_planned_workflow_calls":7,"batch_workflow_calls":3,"batch_only_workflow_calls":3,"workflow_configured":True,"synthesis_configured":False,"focused_review":{"selected_units":36,"total_units":466,"selected_files":1,"total_production_files":1}})
+                elif path=="/ai/allowance":
+                    req=route.request.post_data_json;checks.append(req)
+                    n=req["approved_calls"];route.fulfill(json={"requested_calls":n,"remaining_calls":1,"fits":n==1,"external_calls_made":0})
+                elif path=="/ai/execute":
+                    req=route.request.post_data_json;runs.append(req)
+                    route.fulfill(status=403,json={"error":"Insufficient allowance","code":"allowance_exhausted","requested_calls":req["approved_calls"],"remaining_calls":0,"external_calls_made":0})
+                else:route.abort()
+            page.route("https://test.invalid/**",reply);page.goto("https://test.invalid/guided")
+            page.locator("#request-files").set_input_files({"name":"request.txt","mimeType":"text/plain","buffer":b"request"})
+            page.locator("#production-files").set_input_files({"name":"production.txt","mimeType":"text/plain","buffer":b"production"})
+            page.locator("#public-only").check();page.locator("#start").click()
+            expect(page.locator("#plan-summary")).to_contain_text("3 workflow calls")
+            expect(page.locator("#allowance-check")).to_be_disabled()
+            page.locator("#secret").fill("fixture-code");page.locator("#consent").check()
+            expect(page.locator("#allowance-check")).to_be_enabled()
+            page.locator("#allowance-check").click()
+            expect(page.locator("#allowance-status")).to_contain_text("1 remaining")
+            expect(page.locator("#allowance-status")).to_contain_text("limited one-call focused")
+            expect(page.locator("#run")).to_be_disabled();self.assertEqual(runs,[])
+            self.assertEqual(checks[0]["approved_calls"],3);self.assertTrue(checks[0]["consent"])
+            page.locator("#focus-option").click();expect(page.locator("#plan-summary")).to_contain_text("1 workflow call")
+            page.locator("#allowance-check").click()
+            expect(page.locator("#allowance-status")).to_contain_text("fits")
+            expect(page.locator("#run")).to_be_enabled()
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#run").click()
+            expect(page.locator("#allowance-status")).to_contain_text("0 remaining")
+            expect(page.locator("#allowance-status")).to_contain_text("No live AI calls remain")
+            expect(page.locator("#analysis-status")).to_contain_text("did not start")
+            expect(page.locator("#plan-summary")).to_contain_text("1 workflow call")
+            expect(page.locator("#local-review-open")).to_be_visible()
+            expect(page.locator("#check-status")).to_be_hidden()
+            expect(page.locator("#run")).to_be_disabled()
+            self.assertEqual(len(runs),1);self.assertEqual(runs[0]["mode"],"focused")
+            self.assertNotIn("/ai/status",calls);self.assertEqual(calls.count("/new"),1)
+            browser.close()
+
     def test_guided_large_production_offers_explicit_focused_initial_review(self):
         from guided_ui import guided_html
         with sync_playwright() as p:

@@ -236,6 +236,30 @@ class CloudIntegration(unittest.TestCase):
                 other=other_headers["Set-Cookie"].split(";")[0]
                 self.assertEqual(call("/ai/inventory",args,cookie=other,token=token)[0],403)
                 model.assert_not_called()
+                self.assertNotIn("remaining_calls",preview)
+                auth=dict(args,operator_secret="x"*32,consent=True,approved_calls=1)
+                self.assertEqual(call("/ai/allowance",auth,cookie=other,token=token)[0],403)
+                self.assertEqual(call("/ai/allowance",auth,cookie=cookie)[0],403)
+                for invalid in (dict(auth,operator_secret="bad"),dict(auth,consent=False)):
+                    denied=json.loads(post("/ai/allowance",invalid,403))
+                    self.assertNotIn("remaining_calls",denied)
+                    denied=json.loads(post("/ai/execute",invalid,403))
+                    self.assertNotIn("remaining_calls",denied)
+                result=json.loads(post("/ai/allowance",dict(auth,approved_calls=2)))
+                self.assertEqual(result,{"requested_calls":2,"remaining_calls":1,"fits":False,"external_calls_made":0})
+                denied=json.loads(post("/ai/execute",dict(auth,approved_calls=2),403))
+                self.assertEqual(denied["code"],"allowance_exhausted")
+                self.assertEqual((denied["requested_calls"],denied["remaining_calls"],denied["external_calls_made"]),(2,1,0))
+                self.assertEqual(json.loads(post("/ai/status",{"job_id":jid})),{"state":"idle"})
+                self.assertEqual(cloud.ai_guard.remaining,1);model.assert_not_called()
+                with patch.object(cloud,"ai_guard",ExecutionGuard(0)):
+                    denied=json.loads(post("/ai/execute",auth,403))
+                    self.assertEqual(denied["remaining_calls"],0)
+                    self.assertEqual(denied["external_calls_made"],0)
+                    self.assertEqual(json.loads(post("/ai/status",{"job_id":jid})),{"state":"idle"})
+                    model.assert_not_called()
+                self.assertEqual(json.loads(post("/ai/allowance",auth)),{"requested_calls":1,"remaining_calls":1,"fits":True,"external_calls_made":0})
+                self.assertEqual(cloud.ai_guard.remaining,1)
                 post("/ai/execute",dict(args,operator_secret="bad",consent=True,approved_calls=1),403)
                 self.assertEqual(json.loads(post("/ai/status",{"job_id":jid}))["state"],"idle")
                 model.assert_not_called()
@@ -284,6 +308,8 @@ class CloudIntegration(unittest.TestCase):
                             self.assertIn(expected,text)
                 post("/ai/execute",dict(args,operator_secret="x"*32,consent=True,approved_calls=1),409)
                 self.assertEqual(cloud.ai_guard.remaining,0)
+                self.assertEqual(json.loads(post("/ai/allowance",auth))["remaining_calls"],0)
+                model.assert_called_once()
                 # Deletion is scoped to this cookie + token, explicitly confirmed, and clears the cookie.
                 session_id=cookie.split("=",1)[1]
                 session_root=cloud.sessions[session_id]["workspace"].root

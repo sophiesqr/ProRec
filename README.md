@@ -34,6 +34,8 @@ flowchart LR
 3. Read findings, compare requested versus produced records, review source citations, and download an editable Word or PDF report and a searchable Excel evidence workbook.
 4. Add supplemental records to a new same-session revision while preserving prior records, categories and reports. Unchanged extraction is reused where possible; new live AI still requires consent and its own call allowance. Compare uniquely matching request wording and changed draft labels, not automatic closure.
 
+**AI-call allowance:** The optional authenticated **Check available AI calls** button shows the selected plan's call count and remaining process allowance without reserving calls or contacting Dify. A known allowance rejection preserves indexed files and makes no new AI call. If a smaller one-call focused review fits, it is explicitly limited; local evidence review needs no AI. The process allowance is configured by the service operator via `PROREC_AI_RUN_ALLOWANCE` (0–30), is not a provider credit balance, and resets on restart. Save reports and originals before a restart/redeployment; temporary files may be lost. Unknown remote outcomes are never retried automatically.
+
 Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to explore 26 fictional records, 14 request items and 242 checked citation locators. Follow a signed amendment that reduces a suspected $1,800 invoice variance to $300, a recorded duplicate payment and its reversal, earlier approval counterevidence, and outstanding renewal and attachment searches. The demo is curated, not a live model response; checked locators do not verify factual or legal accuracy.
 
 ### Optional independent model-quality test
