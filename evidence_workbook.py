@@ -40,6 +40,7 @@ def evidence_workbook(ledger):
         ["Focused report","The local preview is bounded; this workbook retains the available local source inventory and candidate leads. No model-generated findings exist." if ledger.get("local_only_review") else "Curated demonstration: all original source identifiers and curated investigation rows remain available." if ledger.get("illustrative_preview") else "The principal narrative may select material records and omit displayed detail. All available model drafts and original source IDs remain here or in the complete JSON evidence ledger."],
         ["Fictional example" if ledger.get("illustrative_preview") else "Review status","Illustrative curated fictional data; no live model response." if ledger.get("illustrative_preview") else str(ledger.get("global_status","Not assessed"))],
         ["Citations","Locator existence only; verify all claims independently."],
+        ["Request reconciliation","Use the qualified review-status column and scope. Original response rows are preserved for audit only; raw assertions are not verified production or completeness findings."],
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
@@ -62,9 +63,33 @@ def evidence_workbook(ledger):
                         sid=cells[0].strip("*` ")
                         yield [label,names.get(sid,sid),sid," | ".join(f"{h}: {v}" for h,v in zip(header,cells))]
     add_sheet("Substantive summaries",["Draft scope","Record","Identifier","Original model inventory row"],rows_kind("source_inventory"),[25,40,30,110])
-    add_sheet("Request reconciliation",["Draft scope","Request","Request ID","Original model reconciliation row"],rows_kind("reconciliation"),[25,22,20,145])
+    def reconciliation_rows():
+        from report_consistency import review_statuses
+        from ai_report_export import calibrated_draft,qualify_limited_display
+        for label,draft in drafts:
+            partial=(label!="Consolidated draft" or bool(ledger.get("batch_only_review")) or ledger.get("strict_extraction_coverage_gate") is False or bool((ledger.get("limited_cross_group_draft") or {}).get("report")))
+            scope=("Reviewed evidence only; overall request status unknown." if partial else "Supplied evidence only; independent verification required, not a fulfillment certification.")
+            audits={a["row"]:a["display_status"] for a in review_statuses(draft)}
+            for _,_,header,rows in model_tables(draft):
+                if table_kind(header)!="reconciliation":continue
+                status_index=next((i for i,h in enumerate(header) if "status" in h.casefold()),None)
+                for raw,cells in rows:
+                    sid=cells[0].strip("*` ")
+                    raw_status=cells[status_index] if status_index is not None else ""
+                    display=audits.get(raw,raw_status)
+                    display=calibrated_draft(display)
+                    if str(display).strip("* ").casefold()=="fully produced":display="Record identified; completeness unverified"
+                    if partial:
+                        # On status cells recognize exact status labels regardless of
+                        # model capitalization. Do not alter the original row.
+                        known=str(display).strip("* ").upper()
+                        if known in ("NO RESPONSIVE DOCUMENT IDENTIFIED","NOT PRODUCED","PARTIALLY PRODUCED"):display=known
+                        display=qualify_limited_display(display)
+                    display=display.strip("* ") or "No status identified; review required"
+                    yield [label,names.get(sid,sid),sid,display,scope,raw_status," | ".join(f"{h}: {v}" for h,v in zip(header,cells))]
+    add_sheet("Request reconciliation",["Draft scope","Request","Request ID","Qualified review status","Scope / qualification","Original status (audit only)","Original reconciliation row (audit only)"],reconciliation_rows(),[25,22,20,48,65,32,145])
     gaps=ledger.get("production_gap_review") or {}
-    add_sheet("Production gaps",["Category","Request item","Requested records","Model status","Documented gap","Review / follow-up","Citations","Qualification"],
+    add_sheet("Production gaps",["Category","Request item","Requested records","Original model status (audit only)","Documented gap","Review / follow-up","Citations","Qualification"],
         ([group["title"],item["item"],item["requested"],item["model_status"],item["gap"],item["question"],item["citations"],item["qualification"]] for group in gaps.get("groups",[]) for item in group["items"]),[39,15,50,24,65,65,55,45])
     timeline=ledger.get("event_timelines") or {}
     for title,key in [("Underlying events","underlying_events"),("Records request timeline","records_investigation"),("Other dates","dates_for_review")]:
@@ -76,8 +101,8 @@ def evidence_workbook(ledger):
         ([g["item"],g["requested"],g["outcome"],g["row_batches"],g["candidate_batches"],batch_compare.get("scope")] for g in batch_compare.get("groups",[])),[25,85,65,22,25,80])
     add_sheet("Cross-batch candidate rows",["Request item","Requested wording","Batch","Original model label","Production locators checked","Original responsive wording","Original citations","Locator check status"],
         ([g["item"],g["requested"],r["batch"],r["model_status"],"; ".join((names.get(c["source_id"]) or c["source_id"])+" · "+c["locator"] for c in r["production_locators"]),r["responsive_text"],r["citations"],r["citation_review"]] for g in batch_compare.get("groups",[]) for r in g["rows"]),[24,75,12,28,90,90,90,25])
-    add_sheet("Numbered request candidates",["Request source","Source ID","Locator","Item marker","Marker origin","Section hint","Item role hint","Extracted item wording","Lexical candidate units","Top candidate sources and locators","Model row mapping","Mapped draft rows","Review qualification"],
-        ([names.get(r["source_id"]),r["source_id"],r["locator"],r["marker"],r.get("marker_origin","explicit text"),r.get("section_hint"),r.get("item_role_hint"),r["text"],r.get("lexical_candidate_count",0),"; ".join((names.get(ref["source_id"]) or ref["source_id"])+" · "+ref["locator"] for ref in r.get("candidate_locations",[])),r.get("model_mapping_status"),r.get("model_row_candidates"),request_review.get("scope")] for r in request_review.get("items",[])),[38,30,20,15,36,40,55,95,20,95,48,55,70])
+    add_sheet("Numbered request candidates",["Request source","Source ID","Locator","Item marker","Marker origin","Section hint","Item role hint","Extracted item wording","Lexical candidate units","Top candidate sources and locators","Model row mapping","Mapped draft rows","Mapping review reasons","Review qualification"],
+        ([names.get(r["source_id"]),r["source_id"],r["locator"],r["marker"],r.get("marker_origin","explicit text"),r.get("section_hint"),r.get("item_role_hint"),r["text"],r.get("lexical_candidate_count",0),"; ".join((names.get(ref["source_id"]) or ref["source_id"])+" · "+ref["locator"] for ref in r.get("candidate_locations",[])),r.get("model_mapping_status"),r.get("model_row_candidates"),r.get("mapping_review_reasons",[]),request_review.get("scope")] for r in request_review.get("items",[])),[38,30,20,15,36,40,55,95,20,95,48,55,65,70])
     add_sheet("Visual-page review",["Candidate","Source file","Source ID","Page","Region locator","Observation","Bounding rectangle","Qualification"],
         ([r["kind"],names.get(r["source_id"]),r["source_id"],r["locator"],r["layout_locator"],r["observation"],r["bbox"],r["qualification"]] for r in (ledger.get("pdf_layout_review") or {}).get("observations",[])),[35,40,30,18,23,75,30,80])
     discovery=ledger.get("discovery_inventory") or {}

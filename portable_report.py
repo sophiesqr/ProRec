@@ -27,7 +27,7 @@ def display_ledger(ledger):
     # report already intended for human reading, with supporting visible panels.
     fields=("manifest","global_status","status_consistency_review","production_gap_review","event_timelines",
             "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review","financial_review","procurement_review","repeated_evidence_review",
-            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope","pdf_layout_review")
+            "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope","pdf_layout_review","request_item_review")
     view={k:ledger[k] for k in fields if k in ledger}
     raw=ledger.get("focused_display_draft") or ledger.get("qualified_display_draft") or ledger.get("batch_comparison_display") or ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("fallback_report") or ""
     raw=calibrated_draft(raw)
@@ -71,6 +71,9 @@ def display_ledger(ledger):
         d=view["pdf_layout_review"];view["pdf_layout_review"]=dict(d,observations=d.get("observations",[])[:100])
     if "revision_review" in view:
         r=view["revision_review"];view["revision_review"]=dict(r,parent_id="prior-revision",changes=r.get("changes",[])[:30])
+    if "request_item_review" in view:
+        from request_item_review import display_items
+        r=view["request_item_review"];view["request_item_review"]=dict(r,items=display_items(r))
     manifest=view.get("manifest",{})
     view["manifest"]={"documents":[{k:d.get(k) for k in ("id","path","role","status")} for d in manifest.get("documents",[])]}
     cov=view.get("report_coverage") or {}
@@ -87,6 +90,9 @@ def references(view):
             if not found[key] and isinstance(quote,str) and 3<=len(quote)<=500:found[key]=quote
     for ref in reference_candidates(view.get("focused_display_draft",""),names):
         for loc in ref["locators"]:add(ref["source_id"],loc,ref.get("adjacent_quote",""))
+    # Direct request-item anchors before optional candidate production snippets.
+    items=(view.get("request_item_review") or {}).get("items",[])
+    for item in items:add(item["source_id"],item["locator"],str(item.get("text",""))[:500])
     for group in (view.get("production_gap_review") or {}).get("groups",[]):
         for item in group["items"]:
             for ref in reference_candidates(item.get("citations",""),names):
@@ -103,6 +109,8 @@ def references(view):
         for record in group["records"][:6]:
             for loc in record["locators"][:4]:add(record["source_id"],loc)
     for row in (view.get("pdf_layout_review") or {}).get("observations",[])[:100]:add(row["source_id"],row["layout_locator"])
+    for item in items:
+        for ref in item.get("candidate_locations",[]):add(ref["source_id"],ref["locator"])
     for key in ("signals","people_candidates"):
         for row in (view.get("discovery_inventory") or {}).get(key,[])[:200]:add(row["source_id"],row["locator"],row.get("quote",""))
     for finding in (view.get("temporal_obligations_screen") or {}).get("findings",[]):

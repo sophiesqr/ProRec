@@ -11,6 +11,16 @@ def calibrated_draft(draft):
     value=re.sub(r"\*\*fully produced([.!])?\*\*",r"**Record identified; completeness unverified\1**",draft,flags=re.I)
     value=re.sub(r"(?i)\bFully produced based on (?:the )?supplied record identification\.",
                  "Record identified in the supplied production; completeness unverified.",value)
+    from report_focus import model_tables,table_kind
+    # Limit cell rewrite to exact status atoms in reconciliation tables.
+    for _,_,header,rows in model_tables(value):
+        if table_kind(header)!="reconciliation":continue
+        col=next((i for i,h in enumerate(header) if "status" in h.casefold()),None)
+        if col is None:continue
+        for line,cells in rows:
+            if cells[col].strip("* ").casefold()=="fully produced":
+                from ai_report_render import replace_table_cell
+                value=value.replace(line,replace_table_cell(line,col,"Record identified; completeness unverified"),1)
     return value
 
 def qualify_limited_display(draft):
@@ -78,6 +88,16 @@ def report_text(ledger):
         lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} numbered candidates detected ({item_review.get('request_item_candidate_count',item_review['candidate_count'])} possible request items; {item_review.get('context_item_candidate_count',0)} context/heading candidates); {item_review['model_reconciliation_rows']} {row_type} reconciliation rows in the principal {row_type} draft. {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
         if "mapped_item_candidates" in item_review:lines.append(f"{item_review['mapped_item_candidates']} request candidates linked to a unique exact-source {row_type} row; {item_review['unmapped_item_candidates']} require item-level review. A row link is not a completeness finding.")
         if "observed_batch_rows" in item_review:lines.append(f"{item_review['observed_batch_rows']} batch-local model rows observed; {item_review['comparison_item_groups']} exact comparison groups. Those counts do not establish one-to-one coverage.")
+    if item_review.get("rows_without_numbered_anchor"):lines.append(f"{item_review['rows_without_numbered_anchor']} reconciliation rows lack a recognized numbered-item anchor; some may concern unnumbered request text.")
+    if item_review.get("unmapped_item_candidates") and not ledger.get("local_only_review"):
+        missing=[r for r in item_review.get("items",[]) if r.get("item_role_hint")=="request item candidate" and not r.get("model_row_candidates")]
+        if missing:
+            lines.extend(["Independent request source review (not model findings):", "Unmapped items require citation review; no record is deemed missing by this check."])
+            for r in missing[:8]:
+                excerpt=str(r.get("text","")).replace("\n"," ")
+                short=excerpt[:220]+("…" if len(excerpt)>220 else "")
+                lines.append(f"- Item {r['marker']}: {short} [Source: {r['source_id']} | Locator: {r['locator']}]. "+(" ".join(r.get("mapping_review_reasons",[])) or "No unique model row link established."))
+            if len(missing)>8:lines.append(f"{len(missing)-8} more candidates in the complete evidence workbook.")
     from production_gaps import production_gaps,checklist_text
     checklist=[]
     if ledger.get("global_report_candidate") or limited.get("report"):

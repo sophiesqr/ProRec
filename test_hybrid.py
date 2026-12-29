@@ -517,6 +517,53 @@ class HybridTest(unittest.TestCase):
         self.assertIn("Exact source",review["items"][1]["model_mapping_status"])
         self.assertIn("review required",review["items"][2]["model_mapping_status"])
 
+    def test_request_provenance_and_workbook_status_qualification(self):
+        from dify_backend import Evidence,packet
+        from request_item_review import numbered_request_review
+        from ai_report_export import report_text
+        from evidence_workbook import evidence_workbook
+        from openpyxl import load_workbook
+        import io
+        request=[Evidence("SYN-R","paragraph:4","Definition of fictional agency.","1.","Definitions"),
+                 Evidence("SYN-R","paragraph:6","Provide signed amendment.","1.","Records requested"),
+                 Evidence("SYN-R","paragraph:7","Provide payment register.","2.","Records requested"),
+                 Evidence("SYN-R","paragraph:8","Provide photographs.","3.","Records requested"),
+                 Evidence("SYN-R","paragraph:9","Provide signed renewal.","4.","Records requested")]
+        production=[Evidence("SYN-P","page:1","Fictional amendment and register.")]
+        header="| Request item | Requested records | Status | Supporting evidence |\n|---|---|---|---|\n"
+        rows=["| S-1 | Signed amendment | FULLY PRODUCED | [Source: SYN-P | Locator: page:1] |",
+              "| S-2 | Payment register | PARTIALLY PRODUCED | [Source: SYN-R | Locator: paragraph:7]; [Source: SYN-P | Locator: page:1] |",
+              "| S-3 / S-4 | Photos and renewal | NOT PRODUCED | [Source: SYN-R | Locator: paragraphs:8-9] |"]
+        draft=header+"\n".join(rows)
+        items=numbered_request_review(request,draft,production)
+        self.assertEqual(items["mapped_item_candidates"],1)
+        self.assertEqual(items["unmapped_item_candidates"],3)
+        self.assertEqual(items["context_item_candidate_count"],1)
+        self.assertEqual(items["rows_without_numbered_anchor"],1)
+        self.assertIn("No unique row cites",items["items"][1]["mapping_review_reasons"][0])
+        self.assertIn("multiple request candidates",items["items"][3]["mapping_review_reasons"][0])
+        self.assertEqual(items["items"][2]["model_row_candidates"][0]["row_number"],2)
+        self.assertIn(b"Every reconciliation row: cite exact request source ID",packet(request,request=True))
+        self.assertNotIn(b"Every reconciliation row",packet(production))
+        ledger={"global_report_candidate":draft,"strict_extraction_coverage_gate":False,"manifest":{"documents":[{"id":"SYN-R","path":"request.docx"},{"id":"SYN-P","path":"produced.pdf"}]},"request_item_review":items,"batches":[{"report":draft}]}
+        display=report_text(ledger)
+        self.assertIn("Record identified; completeness unverified",display)
+        self.assertIn("Independent request source review (not model findings)",display)
+        self.assertIn("[Source: SYN-R | Locator: paragraph:6]",display)
+        self.assertNotIn("[Source: SYN-R | Locator: paragraph:6]",draft)
+        book=load_workbook(io.BytesIO(evidence_workbook(ledger)),read_only=True)
+        sheet=list(book["Request reconciliation"].values)
+        self.assertEqual(sheet[0][3:7],("Qualified review status","Scope / qualification","Original status (audit only)","Original reconciliation row (audit only)"))
+        self.assertEqual(sheet[1][3],"Record identified; completeness unverified")
+        self.assertIn("overall request status unknown",sheet[1][4])
+        self.assertIn("FULLY PRODUCED",sheet[1][5])
+        self.assertIn("POTENTIAL PARTIAL COVERAGE",sheet[2][3])
+        self.assertIn("OVERALL STATUS UNKNOWN",sheet[3][3])
+        self.assertIn("overall request status unknown",sheet[4][4])
+        self.assertIn("Mapping review reasons",list(book["Numbered request candidates"].values)[0])
+        book.close()
+        self.assertEqual(ledger["global_report_candidate"],draft)
+
     def test_word_numbering_affected_by_nested_table_is_not_guessed(self):
         from docx import Document
         from word_list_markers import extract_word_markers

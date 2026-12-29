@@ -32,6 +32,22 @@ def split_row(line):
     cells.append("".join(buf).strip())
     return cells
 
+def replace_table_cell(line,index,value):
+    """Replace only a raw table cell, preserving every other escaped character."""
+    start=line.find("|");end=line.rfind("|")
+    if start<0 or end<=start:return line
+    left=start+1;depth=0;escaped=False;cell=0
+    for pos,ch in enumerate(line[left:end],left):
+        if escaped:escaped=False;continue
+        if ch=="\\":escaped=True;continue
+        if ch=="[":depth+=1
+        elif ch=="]" and depth:depth-=1
+        if ch=="|" and depth==0:
+            if cell==index:return line[:left]+" "+value+" "+line[pos:]
+            left=pos+1;cell+=1
+    if cell==index:return line[:left]+" "+value+" "+line[end:]
+    return line
+
 def is_separator(cells):
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?",c.replace(" ","")) for c in cells)
 

@@ -238,12 +238,18 @@ class BrowserUI(unittest.TestCase):
         import tempfile,ingest
         from pathlib import Path
         from portable_report import create_html
+        from dify_backend import Evidence
+        from request_item_review import numbered_request_review
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);r=root/"records";r.mkdir();(r/"fictional.txt").write_text("Fictional amount is $18,000.")
+            (r/"request.txt").write_text("1. Provide fictional invoice.")
             with ingest.connect(root/"index.sqlite") as db:
                 ingest.ingest(db,r,False,"eng")
-                sid=db.execute("SELECT id FROM documents").fetchone()[0]
-            html=create_html({"global_report_candidate":f"## Executive Summary\n[Source: {sid} | Locator: line:1]","manifest":{"documents":[{"id":sid,"path":"fictional.txt","status":"complete","role":"production"}]}},root/"index.sqlite",r).decode()
+                sid=db.execute("SELECT id FROM documents WHERE path='fictional.txt'").fetchone()[0]
+                rid=db.execute("SELECT id FROM documents WHERE path='request.txt'").fetchone()[0]
+            draft=f"## Executive Summary\n[Source: {sid} | Locator: line:1]"
+            req=numbered_request_review([Evidence(rid,"line:1","1. Provide fictional invoice.")],draft)
+            html=create_html({"global_report_candidate":draft,"manifest":{"documents":[{"id":sid,"path":"fictional.txt","status":"complete","role":"production"},{"id":rid,"path":"request.txt","status":"complete","role":"request"}]},"request_item_review":req},root/"index.sqlite",r).decode()
             with sync_playwright() as p:
                 browser=p.chromium.launch(headless=True,executable_path=os.environ.get("PROREC_TEST_CHROMIUM"))
                 page=browser.new_page();calls=[];errors=[]
@@ -254,6 +260,11 @@ class BrowserUI(unittest.TestCase):
                 page.get_by_label("Exact text to highlight").fill("$18,000")
                 page.get_by_role("button",name="Highlight exact text").click()
                 expect(page.locator("#prorec-source-dialog mark")).to_have_text("$18,000")
+                page.get_by_role("button",name="Close source").click()
+                expect(page.locator(".request-source-checklist")).to_contain_text("No unique row cites")
+                page.get_by_role("button",name="Inspect original request · line:1",exact=True).click()
+                expect(page.locator("#prorec-source-dialog pre")).to_contain_text("1. Provide fictional invoice.")
+                expect(page.locator("#prorec-source-dialog mark")).to_have_text("Provide fictional invoice.")
                 self.assertEqual(calls,[]);self.assertEqual(errors,[])
                 browser.close()
 
@@ -272,6 +283,12 @@ class BrowserUI(unittest.TestCase):
             expect(page.locator("#prorec-source-dialog mark")).to_have_text("Reversal of PV-411")
             page.get_by_role("button",name="Close source").click()
             expect(page.locator("#demo-gaps")).to_contain_text("Incomplete requested records")
+            page.locator(".request-source-checklist summary").click()
+            expect(page.locator(".request-source-checklist .record-node")).to_have_count(14)
+            page.get_by_role("button",name="Inspect original request · line:2",exact=True).first.click()
+            expect(page.locator("#prorec-source-dialog mark")).to_contain_text("Executed waterfront maintenance contract")
+            page.get_by_role("button",name="Close source").click()
+
             expect(page.locator("#demo-sources details")).to_have_count(26)
             expect(page.get_by_role("link",name="Save clickable report")).to_have_attribute("href","demo/ProRec_Illustrative_Verification.html")
             expect(page.locator("#demo-details .relationship").first).to_be_visible()
