@@ -164,6 +164,10 @@ def evidence_workbook(ledger):
     if revision:
         add_sheet("Revision changes",["Matching requested record","Prior item","New item","Prior draft label","Current draft label","Prior citations","Current citations"],
             ([r["requested"],r["old_item"],r["new_item"],r["old_status"],r["new_status"],r["old_citations"],r["new_citations"]] for r in revision.get("changes",[])),[65,20,20,35,35,65,65])
+        anchored=revision.get("anchor_comparison") or {}
+        if anchored:
+            add_sheet("Revision anchor log",["Request source ID","Original locator","Original item","Requested excerpt","Comparison","Prior model labels","Current model labels","Prior checked candidate locators","Current checked candidate locators","Qualification"],
+                ([r["source_id"],r["locator"],r["marker"],r["requested"],r["comparison"],(r.get("prior") or {}).get("labels"),(r.get("current") or {}).get("labels"),(r.get("prior") or {}).get("checked_candidates"),(r.get("current") or {}).get("checked_candidates"),anchored["scope"]] for r in anchored.get("items",[])),[35,25,18,85,55,55,55,65,65,90])
         add_sheet("New revision sources",["File added in revision","Scope"],([f,revision["scope"]] for f in revision.get("added_files",[])),[65,100])
     def raw_rows():
         for label,draft in drafts:

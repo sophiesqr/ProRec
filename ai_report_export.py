@@ -136,6 +136,12 @@ def report_text(ledger):
         lines.extend(["## Supplemental production comparison",
             f"{revision['inherited_file_count']} previous files carried forward; {len(revision['added_files'])} newly indexed files. {revision['exact_request_matches']} uniquely matching request descriptions compared.",
             revision["scope"]])
+        anchored=revision.get("anchor_comparison") or {}
+        if anchored:
+            lines.append(anchored["scope"])
+            lines.append("Original request anchor log: "+("; ".join(f"{k}: {v}" for k,v in anchored["counts"].items()) or "No comparable numbered anchors."))
+            if not anchored["prior_inventory_available"]:lines.append("Prior request inventory unavailable; new findings cannot be compared to a verified baseline.")
+            lines.append("Full original-anchor comparison and preserved prior/current draft labels are in the Revision anchor log workbook sheet and ledger.")
         if revision["added_files"]:
             lines.append("New indexed files: "+", ".join(revision["added_files"][:20])+(f"; {len(revision['added_files'])-20} more in evidence workbook/ledger" if len(revision["added_files"])>20 else ""))
         if revision["changes"]:

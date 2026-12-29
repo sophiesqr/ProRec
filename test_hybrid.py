@@ -1123,6 +1123,31 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
         self.assertEqual(result["changes"][0]["requested"],"Executed contract")
         self.assertEqual(result["added_files"],["new.pdf"])
         self.assertIn("does not prove fulfillment",result["scope"])
+    def test_supplemental_batch_revision_anchor_log_preserves_prior_evidence(self):
+        from revision_review import compare_anchors
+        from evidence_workbook import evidence_workbook
+        from openpyxl import load_workbook
+        import io
+        def item(sid,marker="1",text="Executed agreement"):
+            return {"source_id":sid,"locator":"paragraph:2","marker":marker,"text":text,
+                    "item_role_hint":"request item candidate","model_mapping_status":"Mapped"}
+        a,b,c=item("SYN-A"),item("SYN-B"),item("SYN-C")
+        def ledger(items,labels):
+            return {"request_item_review":{"items":items},"batch_review_package":{"request_matrix":[dict(i,linked_rows=[{"qualified_label":label}],checked_production_locators=refs) for i,(label,refs) in zip(items,labels)]}}
+        old=ledger([a,b],[("Not identified in this batch",[]),("Not identified in this batch",[])])
+        new=ledger([a,b,c],[("Possible responsive evidence (batch label)",[{"source_id":"SYN-NEW","locator":"page:2"}]),("Not identified in this batch",[]),("Review required",[])])
+        log=compare_anchors(old,new)
+        by_id={r["source_id"]:r for r in log["items"]}
+        self.assertEqual(by_id["SYN-A"]["comparison"],"Changed mapped observations; review required")
+        self.assertEqual(by_id["SYN-A"]["prior"]["labels"],["Not identified in this batch"])
+        self.assertEqual(by_id["SYN-A"]["current"]["checked_candidates"],[{"source_id":"SYN-NEW","locator":"page:2"}])
+        self.assertEqual(by_id["SYN-B"]["comparison"],"Same mapped observations; not reverified")
+        self.assertEqual(by_id["SYN-C"]["comparison"],"Newly indexed anchor")
+        self.assertIn("timely fulfillment",log["scope"])
+        self.assertIn("Prior baseline unavailable",compare_anchors(None,new)["counts"])
+        book=load_workbook(io.BytesIO(evidence_workbook({"revision_review":{"anchor_comparison":log,"scope":"Synthetic review","changes":[],"added_files":[]}})),read_only=True)
+        self.assertEqual(len(list(book["Revision anchor log"].values)),4)
+
     def test_relationships_are_cross_document_candidates_not_causal_findings(self):
         from dify_backend import Evidence
         from evidence_relationships import relationships
