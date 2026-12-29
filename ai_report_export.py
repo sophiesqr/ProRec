@@ -70,6 +70,12 @@ def report_text(ledger):
             lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
             if batch_review:
                 lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
+    if (ledger.get("matter_context") or {}).get("fields"):
+        from matter_context import display_rows
+        lines.extend(["## Matter details (user supplied)", "Unverified context, not documentary evidence."])
+        for label,value in display_rows(ledger["matter_context"]["fields"]):
+            lines.append(label+": "+" ".join(value.split()))
+        lines.append("")
     if batch_pack and not draft:draft=batch_pack["draft"]
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")

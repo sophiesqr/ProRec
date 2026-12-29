@@ -325,6 +325,7 @@ class CloudWorkspace(prorec.base.Workspace):
                 dup.execute("UPDATE meta SET value=? WHERE key='root'",(str((j["folder"]/"records").resolve()),))
                 dup.commit()
             j["reuse_extraction"]=True;j["parent_revision"]=parent_id
+            j["matter_context"]=dict(parent.get("matter_context",{}));j["share_context"]=False
             j["rejected_uploads"]=dict(parent.get("rejected_uploads",{}))
             (j["folder"]/"revision.json").write_text(json.dumps({"parent_id":parent_id,"inherited_files":roles,"source_sha256":{name:manifest["files"][name]["sha256"] for name in roles}},ensure_ascii=False,indent=2),encoding="utf-8")
             return {"id":jid,"parent_id":parent_id,"inherited_roles":roles,"carried_files":len(roles),"carried_bytes":j["bytes"],"ai_calls_made":0,"scope":"Combined revision retains previous sources and results. A new AI analysis requires a new authorization and may analyze earlier records again."}
@@ -521,7 +522,7 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/guided/jobs", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
+                if path not in ("/guided/jobs", "/guided/matter-context", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -558,6 +559,15 @@ class Gateway(BaseHTTPRequestHandler):
                     if path=="/ai/extend":
                         return inner.js(200,workspace.extend_revision(payload.get("job_id"),payload.get("confirmed")))
                     job=workspace.get(payload["job_id"])
+                    if path=="/guided/matter-context":
+                        from matter_context import merge
+                        if job["state"]!="uploading" or payload.get("confirmed") is not True or type(payload.get("share_context")) is not bool:
+                            raise ValueError("Staged public matter context and explicit choice required")
+                        # Update once, before extraction. Repeated calls cannot append notes twice.
+                        if job.get("context_set"):raise ValueError("Matter context already saved")
+                        job["matter_context"]=merge(job.get("matter_context"),payload.get("fields"))
+                        job["share_context"]=payload["share_context"];job["context_set"]=True
+                        return inner.js(200,{"saved":True,"external_calls_made":0})
                     if job["state"] not in ("complete","failed") or not job["db"].is_file():
                         raise ValueError("Finished extraction attempt with an evidence database required")
                     if path in ("/guided/local-review","/guided/local-review-export"):
@@ -568,6 +578,7 @@ class Gateway(BaseHTTPRequestHandler):
                             from local_evidence_review import build
                             review=build(job["db"],payload["request_ids"],payload["production_ids"],
                                 uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}))
+                            if job.get("matter_context"):review["matter_context"]={"fields":job["matter_context"],"scope":"User-provided context; not independently verified documentary evidence.","included_in_authorized_ai_context":False}
                             if path=="/guided/local-review-export":
                                 from evidence_workbook import evidence_workbook
                                 data=evidence_workbook(review)
@@ -674,7 +685,7 @@ class Gateway(BaseHTTPRequestHandler):
                                         prior_ledger=json.loads(prior_path.read_text(encoding="utf-8"))
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),matter_context=job.get("matter_context"),share_context=job.get("share_context",False),
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
@@ -707,7 +718,9 @@ class Gateway(BaseHTTPRequestHandler):
                                 if role in ("request","production","correspondence"):
                                     doc["suggested_role"]="request" if role=="request" else "production"
                         return inner.js(200,result)
-                    result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}))
+                    result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}),matter_context=job.get("matter_context") if job.get("share_context") else None)
+                    result["matter_context_included_in_ai_plan"]=bool(job.get("share_context") and job.get("matter_context"))
+                    result["matter_context"]=dict(job.get("matter_context",{}))
                     # Configuration availability only; never return credential values or allowance before operator authentication.
                     result["workflow_configured"]=bool(os.environ.get("DIFY_API_KEY") and os.environ.get("DIFY_API_URL","").rstrip("/")=="https://api.dify.ai/v1")
                     result["synthesis_configured"]=bool(os.environ.get("DIFY_SYNTHESIS_API_KEY"))

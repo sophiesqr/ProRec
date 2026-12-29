@@ -35,15 +35,29 @@ progress{width:100%;accent-color:var(--teal)}table{border-collapse:collapse;widt
 <label class="file-box"><strong>Records produced</strong><small>Contracts, invoices, records, attachments</small><input id="production-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label>
 <label class="file-box"><strong>Correspondence</strong><small>Custodian responses, emails, letters</small><input id="correspondence-files" type="file" multiple accept=".pdf,.txt,.docx,.xlsx,.csv,.eml"></label></div>
 <p id="file-total" class="muted small">Choose your files above.</p>
+<details id="matter-details"><summary>Optional matter details (initial or supplemental)</summary>
+<p class="small muted">Leave blanks unknown, or unchanged on a supplement. Public, non-sensitive details only; these are your notes, not verified record evidence. Previous reports stay intact.</p>
+<label>Matter name or ID <input id="matter-matter_id" maxlength="3000"></label>
+<label>Prepared for <input id="matter-audience" maxlength="3000"></label>
+<label>Jurisdiction / governing law, if known <input id="matter-jurisdiction" maxlength="3000"></label>
+<label>Report cutoff and time zone <input id="matter-cutoff" maxlength="3000"></label>
+<label>Known parties, custodians, requestor and roles <textarea id="matter-parties" maxlength="3000" rows="3"></textarea></label>
+<label>Subject, questions and priorities <textarea id="matter-objectives" maxlength="3000" rows="3"></textarea></label>
+<label>Request scope and actual delivery history (not upload dates) <textarea id="matter-deliveries" maxlength="3000" rows="3" placeholder="Source filename/group, custodian, recipient, actual delivery date if known, new delivery / older copy / duplicate / clearer scan / independent source; source or basis"></textarea></label>
+<label>Limitations and urgent dates <textarea id="matter-limitations" maxlength="3000" rows="2"></textarea></label>
+<label>Corrections or new information <textarea id="matter-corrections" maxlength="3000" rows="2"></textarea></label>
+<label><input type="checkbox" id="matter-share"> Include all saved public matter notes (including inherited notes) in the AI packet only if I later authorize AI processing; otherwise retain them in local records and downloads only.</label>
+</details>
+
 <label><input type="checkbox" id="public-only"> I will upload only public, non-sensitive records and independently verify the results.</label>
 <button id="start">Review and extract records</button> <button id="cancel-supplement" class="secondary" hidden>Return to previous investigation</button> <button id="discard" class="secondary" hidden>Discard staged upload</button>
 <p id="upload-status" role="status"></p></section>
 <section id="review-card" class="card" hidden><h2>2. Review and analyze</h2><p id="review-summary" role="status"></p><progress id="progress" hidden></progress>
 <div id="role-review"></div><button id="prepare" class="secondary" hidden>Confirm document roles</button> <button id="local-review-open" class="secondary" hidden>Review local evidence (no AI)</button> <button id="add-more-review" class="secondary" hidden>Add supplemental records</button>
-<div id="plan" hidden><p id="plan-summary" class="notice"></p><button id="focus-option" class="secondary" hidden>Use focused initial review (1 AI call)</button> <button id="batch-option" class="secondary" hidden>Read every batch (no final AI synthesis)</button><p id="focus-summary" class="muted small" hidden></p>
+<div id="plan" hidden><p id="plan-summary" class="notice"></p><details id="matter-plan-preview" hidden><summary>Review saved matter notes and AI sharing choice</summary><p id="matter-plan-scope" class="small"></p><div id="matter-plan-fields"></div></details><button id="focus-option" class="secondary" hidden>Use focused initial review (1 AI call)</button> <button id="batch-option" class="secondary" hidden>Read every batch (no final AI synthesis)</button><p id="focus-summary" class="muted small" hidden></p>
 <details id="access-details"><summary>Authorized AI analysis</summary><p>Enter your private ProRec access code to run live AI. The code is not a provider API key.</p>
 <label>AI access code <input id="secret" type="password" autocomplete="off"></label>
-<label><input id="consent" type="checkbox"> I authorize sending the selected public, non-sensitive evidence to the AI service and understand possible charges.</label>
+<label><input id="consent" type="checkbox"> I authorize sending the selected public, non-sensitive evidence and any matter notes I opted to include to the AI service and understand possible charges.</label>
 <button id="allowance-check" class="secondary" disabled>Check available AI calls</button> <button id="run" disabled>Run AI investigation</button><p id="allowance-status" class="notice small" role="status" hidden></p><p id="run-help" class="small muted" role="status"></p></details>
 <p class="small"><a id="preliminary" target="_blank" rel="noopener noreferrer">Optional: preliminary rule-based review (not the AI report)</a></p></div>
 <p id="analysis-status" role="status"></p><button id="check-status" class="secondary" hidden>Check analysis status</button></section>
@@ -56,7 +70,10 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fail(message){$("error").hidden=false;$("error").textContent=message}
 function clearError(){$("error").hidden=true;$("error").textContent=""}
 function step(n){for(let i=1;i<=3;i++){$("step"+i).className="step"+(i<n?" done":i===n?" current":"")}}
-function lockUpload(yes){busy=yes;for(const id of ["request-files","production-files","correspondence-files","public-only","start"])$(id).disabled=yes;}
+const matterKeys=["matter_id","audience","jurisdiction","cutoff","parties","objectives","deliveries","limitations","corrections"];
+function matterFields(){return Object.fromEntries(matterKeys.map(k=>[k,$("matter-"+k).value]).filter(([,v])=>v.trim()));}
+function clearMatter(){for(const k of matterKeys)$("matter-"+k).value="";$("matter-share").checked=false;}
+function lockUpload(yes){busy=yes;for(const k of matterKeys)$("matter-"+k).disabled=yes;$("matter-share").disabled=yes;for(const id of ["request-files","production-files","correspondence-files","public-only","start"])$(id).disabled=yes;}
 async function api(path,payload,raw=null,name=null){
  const options={method:payload===undefined&&raw===null?"GET":"POST",headers:{"X-LexAudit-Token":token},cache:"no-store"};
  if(raw!==null){options.body=raw;options.headers["Content-Type"]="application/octet-stream";options.headers["X-File-Name"]=encodeURIComponent(name);}
@@ -70,7 +87,7 @@ for(const [id] of inputs)$(id).onchange=()=>{$("file-total").textContent=files()
 $("demo-open").onclick=()=>{$("demo").hidden=false;openDemo();$("demo").scrollIntoView({behavior:"smooth"})};
 $("demo-close").onclick=()=>{$("demo").hidden=true};
 function beginSupplement(){
- if(!job||busy)return;revisionParent=job;pollGeneration++;prepared=null;staged=false;clearError();
+ if(!job||busy)return;clearMatter();revisionParent=job;pollGeneration++;prepared=null;staged=false;clearError();
  for(const [id] of inputs)$(id).value="";
  $("public-only").checked=false;$("secret").value="";$("consent").checked=false;
  $("upload-heading").textContent="1. Add supplemental records";$("supplement-note").hidden=false;$("supplement-note").textContent="Your previous categorized records and report stay intact. Add ONLY new or revised records. The new combined investigation reuses unchanged extraction where possible. Any new live AI work has a separate estimate and requires authorization.";
@@ -98,6 +115,7 @@ $("start").onclick=async()=>{
  try{
  const d=prior?await api("/ai/extend",{job_id:prior,confirmed:true}):await api("/new",{mode:"mixed",confirmed:true});
  job=d.id;created=job;sessionStorage.setItem("prorec-guided-job",job);
+ if(Object.keys(matterFields()).length||$("matter-share").checked)await api("/guided/matter-context",{job_id:job,confirmed:true,fields:matterFields(),share_context:$("matter-share").checked});
  const inherited=d.inherited_roles||{},used=new Set(Object.keys(inherited).map(x=>x.toLowerCase())),newRoles={},rejected=[];
  const formatErrors=new Set(["File does not have a PDF header","Invalid Office archive","Office file does not match its extension","Office archive exceeds expansion limit","Email headers not recognized","Unsupported mixed-format file"]);
  if(prior)$("upload-status").textContent="Carried forward "+d.carried_files+" prior files. Uploading supplemental records…";
@@ -150,6 +168,7 @@ async function prepare(){
  clearError();clearAllowance();prepared=null;focusPrepared=null;batchPrepared=null;let sels=Array.from($("role-review").querySelectorAll("select"));if(sels.some(s=>!s.value)){fail("Confirm the role of every indexed file.");return;}
  const selection={job_id:job,request_ids:sels.filter(x=>x.value==="request").map(x=>x.dataset.id),production_ids:sels.filter(x=>x.value==="production").map(x=>x.dataset.id)};
  try{const p=await api("/ai/preflight",selection);if(job!==selection.job_id)return;$("plan").hidden=false;
+ const notes=p.matter_context||{};$("matter-plan-fields").replaceChildren();$("matter-plan-preview").hidden=!Object.keys(notes).length;$("matter-plan-scope").textContent=p.matter_context_included_in_ai_plan?"These user-provided notes (including inherited notes) will be sent only with authorized AI processing.":"These notes remain in local records and downloads. They will not be sent to AI.";for(const [k,v] of Object.entries(notes))$("matter-plan-fields").append(element("h4",k.replaceAll("_"," ")),element("p",v));$("matter-plan-preview").open=!!p.matter_context_included_in_ai_plan;
  const n=p.maximum_planned_workflow_calls,batches=p.batch_workflow_calls,focus=p.focused_review;
  prepared=p.usable_evidence_preflight&&p.within_batch_call_limit&&n&&p.workflow_configured!==false&&(n===1||p.synthesis_configured!==false)?{...selection,mode:"full",approved_calls:n}:null;
  focusPrepared=focus&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"focused",approved_calls:1,focus}:null;
@@ -157,7 +176,7 @@ async function prepare(){
  batchPrepared=batchCalls&&p.usable_evidence_preflight&&p.workflow_configured!==false?{...selection,mode:"batch_only",approved_calls:batchCalls}:null;
  if(!prepared&&batchPrepared)prepared={...batchPrepared};
  const rejected=p.manifest?.rejected_uploads||{};const omitted=Object.entries(rejected).map(([name,reason])=>name+": "+reason);
- const issue=(omitted.length?"Excluded before extraction: "+omitted.join("; ")+". ":"")+(p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ");
+ const issue=(p.matter_context_included_in_ai_plan?"Public matter notes are included in this AI plan. ":"")+(omitted.length?"Excluded before extraction: "+omitted.join("; ")+". ":"")+(p.strict_extraction_preflight?"All planned extraction units are accounted for. ":"Some extraction units require review; usable portions can still be analyzed. ");
  if(prepared?.mode==="batch_only")$("plan-summary").textContent=issue+"Ready for all-batch AI reading: "+batchCalls+" workflow calls. Every eligible extracted production batch will be sent once; separate drafts, no final AI synthesis. No AI calls made.";
  else if(prepared)$("plan-summary").textContent=issue+"Ready for AI: up to "+n+" workflow call"+(n===1?"":"s")+(p.large_full_review?" (all "+batches+" production batches, then a limited final synthesis).":".")+" No AI calls have been made. Enter your access code and authorize the review below.";
  else if(p.workflow_configured===false)$("plan-summary").textContent="Live AI is not configured on this service. Your extracted records remain available; no AI calls made.";
@@ -317,6 +336,7 @@ function renderLedger(ledger,prefix="",offlineFetch=null){
  const visual=ledger.pdf_layout_review||{};if(visual.observations&&visual.observations.length){const panel=element("details");panel.open=true;panel.append(element("summary","Visual-page review candidates ("+visual.observations.length+")"),element("p",visual.scope));for(const row of visual.observations.slice(0,100)){const p=element("p");p.append(element("strong",row.kind+" — "),document.createTextNode(row.observation+" "),support.link(row.source_id,row.layout_locator,"",alias(row.source_id)+" · "+row.locator+" (view marked regions)"),document.createTextNode(" "+row.qualification));panel.append(p);}if(visual.observations.length>100||visual.additional_candidates)panel.append(element("p","Additional observations or shape candidates are retained where available in the ledger; inspect original pages."));$("details").append(panel);}
  const discovery=ledger.discovery_inventory||{};for(const [key,title] of [["people_candidates","People and roles to verify"],["signals","Additional evidence and missing information"]]){const rows=discovery[key]||[];if(!rows.length)continue;const panel=element("details");panel.append(element("summary",title+" ("+rows.length+")"),element("p",discovery.scope));for(const row of rows.slice(0,200)){const p=element("p",(row.name_candidate||row.kind)+" — "+row.quote+" ");p.append(support.link(row.source_id,row.locator,row.quote),document.createTextNode(" "+row.qualification));panel.append(p);}$("details").append(panel);}
  const temporal=ledger.temporal_obligations_screen||{};if(temporal.findings&&temporal.findings.length){const panel=element("details");panel.append(element("summary","Contract term and renewal follow-up"),element("p",temporal.scope));for(const row of temporal.findings){panel.append(element("h4",row.contract_identifier+" — "+row.kind+" "+row.date),element("p",row.status+" — "+row.qualification),element("p",row.clause.quote),support.link(row.clause.source_id,row.clause.locator,row.clause.quote),element("p",row.followup));}$("details").append(panel);}
+ const matter=ledger.matter_context||{};if(matter.fields){const panel=element("details");panel.append(element("summary","Matter details (user supplied)"),element("p",matter.scope||"Unverified context, not documentary evidence."));for(const [label,value] of Object.entries(matter.fields))panel.append(element("h4",label.replaceAll("_"," ")),element("p",value));$("details").append(panel);}
  const revision=ledger.revision_review||{};if(revision.parent_id){const panel=element("details");panel.open=true;panel.append(element("summary","Supplemental production comparison"),element("p",revision.inherited_file_count+" prior files carried forward; "+revision.added_files.length+" new indexed files. "+revision.scope));for(const row of revision.changes.slice(0,30)){const note=element("p");note.append(element("strong",row.requested),document.createTextNode(" — "+row.old_status+" → "+row.new_status+" "));support.append(note,row.new_citations);panel.append(note);}if(!revision.changes.length)panel.append(element("p","No changed labels extracted from uniquely matching request wording; verify original records."));const anchored=revision.anchor_comparison||{};if(anchored.items){panel.append(element("h4","Original request anchor change log"),element("p",anchored.scope),element("p",Object.entries(anchored.counts||{}).map(([k,v])=>k+": "+v).join("; ")||"No comparable numbered anchors."));if(!anchored.prior_inventory_available)panel.append(element("p","Prior request inventory unavailable; comparison is limited."));for(const row of anchored.items.slice(0,40)){const note=element("p");note.append(element("strong",row.comparison+" · Item "+row.marker),document.createTextNode(" — "+row.requested+" "),support.link(row.source_id,row.locator,""),element("br"),document.createTextNode("Prior mapped labels: "+((row.prior||{}).labels||[]).join("; ")+" · Current mapped labels: "+((row.current||{}).labels||[]).join("; ")));for(const ref of (row.current||{}).checked_candidates||[])note.append(document.createTextNode(" "),support.link(ref.source_id,ref.locator,""));panel.append(note);}if(anchored.items.length>40)panel.append(element("p","Full change log in workbook and ledger."));} $("details").append(panel);}
  const cov=ledger.report_coverage||{};const details=element("details"),summary=element("summary","Evidence coverage and verification");details.open=!!(cov.not_considered_files||cov.partial_or_flagged_files);details.append(summary,element("p",(cov.not_considered_files||0)+" files not considered; "+(cov.partial_or_flagged_files||0)+" flagged or partial. "+(cov.scope_note||"Download the complete evidence ledger for detailed citations and coverage.")));
  const exceptions=(cov.documents||[]).filter(d=>d.included_unit_count===0||d.status==="PARTIAL OR FLAGGED EXTRACTION"||(d.not_in_final_selected_original_evidence||[]).length);

@@ -61,7 +61,7 @@ class CloudIntegration(unittest.TestCase):
             for name,b in originals.items():w.upload(old,name,len(b),io.BytesIO(b))
             roles={"request.txt":"request","contract.txt":"production"}
             w.categorize(old,roles);finish(old)
-            original=w.get(old);report=w.report(old);old_bytes=w.stored_source_bytes()
+            original=w.get(old);original["matter_context"]={"matter_id":"SYN-M1","parties":"Custodian A"};original["share_context"]=True;report=w.report(old);old_bytes=w.stored_source_bytes()
             with sqlite3.connect(original["db"]) as db:
                 prior_ids=dict(db.execute("SELECT path,id FROM documents"))
             original["ai_status"]={"state":"running"}
@@ -73,6 +73,7 @@ class CloudIntegration(unittest.TestCase):
             self.assertEqual(clone["ai_calls_made"],0);new=clone["id"]
             self.assertEqual(clone["inherited_roles"],roles);self.assertEqual(w.stored_source_bytes(),old_bytes)
             self.assertNotEqual(new,old);self.assertTrue(w.get(new)["reuse_extraction"])
+            self.assertEqual(w.get(new)["matter_context"],original["matter_context"]);self.assertFalse(w.get(new)["share_context"])
             supplemental=b"Fictional invoice INV-200 references CN-100."
             w.upload(new,"invoice.txt",len(supplemental),io.BytesIO(supplemental))
             w.categorize(new,{**roles,"invoice.txt":"production"})
@@ -157,6 +158,10 @@ class CloudIntegration(unittest.TestCase):
                     post("/discard/"+abandoned,{})
                     self.assertFalse(abandoned_root.exists())
                 jid=json.loads(post("/new",{"mode":"mixed","confirmed":True}))["id"]
+                context={"job_id":jid,"confirmed":True,"fields":{"matter_id":"SYN-CONTEXT","deliveries":"An old copy, not a new delivery"},"share_context":partial}
+                self.assertEqual(call("/guided/matter-context",context,cookie=cookie)[0],403)
+                self.assertEqual(json.loads(post("/guided/matter-context",context))["external_calls_made"],0)
+                post("/guided/matter-context",context,400)
                 initial=json.loads(post("/guided/jobs",{}))
                 self.assertEqual([j["id"] for j in initial],[jid]);self.assertEqual(initial[0]["state"],"uploading");self.assertFalse(initial[0]["staged_ready"])
                 self.assertEqual(json.loads(post("/ai/jobs",{})),[])
@@ -217,6 +222,7 @@ class CloudIntegration(unittest.TestCase):
                 args={"job_id":jid,"request_ids":req,"production_ids":prod}
                 local=json.loads(post("/guided/local-review",args))
                 self.assertTrue(local["local_only_review"])
+                self.assertEqual(local["matter_context"]["fields"]["matter_id"],"SYN-CONTEXT")
                 self.assertIn("Local evidence review",local["global_report_candidate"])
                 self.assertIn("ZERO AI CALLS",local["global_status"])
                 self.assertEqual(local["report_coverage"]["not_considered_files"],2 if partial else 0)
@@ -232,6 +238,7 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(preview["strict_extraction_preflight"],not partial,preview)
                 self.assertTrue(preview["usable_evidence_preflight"],preview)
                 self.assertEqual(preview["maximum_planned_workflow_calls"],1)
+                self.assertEqual(preview["matter_context_included_in_ai_plan"],partial)
                 status,other_headers,_=call("/")
                 other=other_headers["Set-Cookie"].split(";")[0]
                 self.assertEqual(call("/ai/inventory",args,cookie=other,token=token)[0],403)
@@ -268,6 +275,12 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(result["state"],"complete",result)
                 model.assert_called_once()
                 ledger=json.loads(post("/ai/result",{"job_id":jid}))
+                from dify_backend import packet
+                self.assertEqual(b"SYN-CONTEXT" in packet(model.call_args.args[0],request=True),partial)
+                self.assertEqual(ledger["matter_context"]["fields"]["matter_id"],"SYN-CONTEXT")
+                self.assertEqual(ledger["matter_context"]["included_in_authorized_ai_context"],partial)
+                post("/guided/matter-context",context,400)
+
                 source_id=next(d["id"] for d in ledger["manifest"]["documents"] if d["path"]=="contract.txt")
                 viewed=json.loads(post("/ai/source",{"job_id":jid,"source_id":source_id,"locator":"line:1","quote":"SYNTHETIC ONLY"}))
                 self.assertIn("SYNTHETIC ONLY",viewed["text"]);self.assertTrue(viewed["quote_matches_extracted_text"])

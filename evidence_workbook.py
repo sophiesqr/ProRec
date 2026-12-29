@@ -44,6 +44,9 @@ def evidence_workbook(ledger):
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
+    if (ledger.get("matter_context") or {}).get("fields"):
+        from matter_context import display_rows
+        add_sheet("Matter details",["Field","User supplied (not verified evidence)"],display_rows(ledger["matter_context"]["fields"]),[35,100])
     add_sheet("Source register",["Source ID","Filename","Role","Extraction","Local extraction coverage" if ledger.get("local_only_review") else "Batch coverage","Excluded locators","Review flags","Final-selection omissions"],
         [[d.get("id"),d.get("path"),d.get("role"),d.get("status"),coverage.get(d.get("id"),{}).get("status"),coverage.get(d.get("id"),{}).get("excluded_or_unprocessed_locators"),coverage.get(d.get("id"),{}).get("review_flags"),coverage.get(d.get("id"),{}).get("not_in_final_selected_original_evidence")] for d in ledger.get("manifest",{}).get("documents",[])],[30,40,20,20,40,45,65,45])
     drafts=[]

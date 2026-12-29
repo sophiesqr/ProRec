@@ -27,6 +27,26 @@ class HybridTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             packet([Evidence("SYN-R", "page:1", "x"*MAX_BYTES)], request=True)
 
+    def test_matter_context_separate_bounded_and_inherited(self):
+        from matter_context import validated,merge,RequestEvidence
+        from dify_backend import Evidence,packet
+        fields={"matter_id":"SYN-M1","parties":"Custodian A, unverified","deliveries":"Old upload not a delivery"}
+        self.assertEqual(merge(fields,{"matter_id":"","cutoff":"2026-12-01"})["matter_id"],"SYN-M1")
+        self.assertIn("Supplemental entry",merge(fields,{"deliveries":"Additional copy"})["deliveries"])
+        for invalid in ({"matter_id":"other"},):
+            with self.assertRaises(ValueError):merge(fields,invalid)
+        with self.assertRaises(ValueError):validated({"operator_secret":"not allowed"})
+        with self.assertRaises(ValueError):validated({"objectives":"x"*3001})
+        e=Evidence("SYN-R","page:1","Request the contract.")
+        plain=packet([e],request=True)
+        ctx=packet(RequestEvidence([e],fields),request=True)
+        self.assertNotIn(b"SYN-M1",plain)
+        self.assertIn(b"USER-SUPPLIED MATTER CONTEXT",ctx)
+        self.assertIn(b"SYN-M1",ctx)
+        self.assertEqual(plain.split(b"BEGIN ORIGINAL REQUEST EVIDENCE\n")[1],ctx.split(b"BEGIN ORIGINAL REQUEST EVIDENCE\n")[1])
+        self.assertNotIn(b"SYN-M1",packet(RequestEvidence([e],fields)))
+        with self.assertRaises(ValueError):packet(RequestEvidence([Evidence("R","p","x"*116000)],fields),request=True)
+
     def test_execution_guard(self):
         from execution_guard import ExecutionGuard
         g=ExecutionGuard(3)

@@ -329,6 +329,10 @@ class BrowserUI(unittest.TestCase):
                 page.locator("#request-files").set_input_files(str(records/"01-request.txt"))
                 mislabeled=Path(td)/"23-wrong-format.pdf";mislabeled.write_bytes(b"Not actually a PDF")
                 page.locator("#production-files").set_input_files([str(f) for f in sorted(records.iterdir()) if f.name!="01-request.txt"]+[str(mislabeled)])
+                page.locator("#matter-details summary").click()
+                page.locator("#matter-matter_id").fill("SYN-MATTER-UI")
+                page.locator("#matter-deliveries").fill("Previously delivered copy, no new receipt")
+                page.locator("#matter-share").check()
                 page.locator("#public-only").check()
                 page.locator("#start").click()
                 expect(page.locator("#start")).to_have_text("Continue without 1 rejected file",timeout=60000)
@@ -348,6 +352,8 @@ class BrowserUI(unittest.TestCase):
                 page.locator("#start").click()
                 expect(page.locator("#plan-summary")).to_contain_text("Ready for AI: up to 1 workflow call",timeout=90000)
                 expect(page.locator("#plan-summary")).to_contain_text("23-wrong-format.pdf")
+                expect(page.locator("#matter-plan-preview")).to_contain_text("SYN-MATTER-UI")
+                expect(page.locator("#matter-plan-scope")).to_contain_text("only with authorized AI processing")
                 expect(page.locator("#role-review select")).to_have_count(22)
                 expect(page.locator("#role-review")).to_contain_text("22-unreadable.pdf")
                 self.assertFalse(model.called)
@@ -361,6 +367,8 @@ class BrowserUI(unittest.TestCase):
                 expect(page.locator("#report-card")).to_contain_text("23-wrong-format.pdf")
                 page.locator("#report").get_by_role("button",name="20-scan.pdf · page:1",exact=True).click()
                 expect(page.locator("#prorec-source-dialog .source-image")).to_be_visible(timeout=15000)
+                from dify_backend import packet
+                self.assertIn(b"SYN-MATTER-UI",packet(model.call_args.args[1],request=True))
                 self.assertEqual(model.call_count,1);self.assertEqual(errors,[])
                 browser.close()
         finally:

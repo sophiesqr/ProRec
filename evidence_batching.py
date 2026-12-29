@@ -15,7 +15,7 @@ def load_units(db_path):
 def terms(text):
     return set(re.findall(r"[\w-]+",text.casefold()))-{"the","and","for","with","from","that","this","records","provide","request"}
 
-def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=None,rejected_uploads=None,local_only=False):
+def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=None,rejected_uploads=None,local_only=False,matter_context=None):
     if not 1000<=budget<=MAX_BYTES: raise ValueError("Invalid byte budget")
     req_ids,prod_ids=set(request_ids),set(production_ids)
     if not req_ids or not prod_ids or req_ids & prod_ids: raise ValueError("Explicit disjoint request and production IDs required")
@@ -35,6 +35,9 @@ def plan(db_path,request_ids,production_ids,*,budget=MAX_BYTES,uploaded_names=No
             section=meta.get("word_section_hint");section=section[:160] if isinstance(section,str) else None
             marker_map[(sid,locator.rsplit("/",1)[0])]=(marker,section,meta.get("word_heading") is True)
     requests=[Evidence(i,loc,t,*marker_map.get((i,loc.removesuffix("/part:1")),(None,None,False))) for i,p,loc,t in rows if i in req_ids]
+    if matter_context and not local_only:
+        from matter_context import RequestEvidence
+        requests=RequestEvidence(requests,matter_context)
     if not requests: raise ValueError("No usable request text; supply an extractable request before reconciliation")
     if not local_only and len(packet(requests,request=True))>budget: raise ValueError("Request packet too large; split request scope explicitly")
     query=terms(" ".join(e.text for e in requests)) if not local_only else set()
