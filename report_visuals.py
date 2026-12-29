@@ -45,8 +45,8 @@ def gap_chart(review):
     if not groups:return None
     w=1100;h=95+len(groups)*68
     im=Image.new("RGB",(w,h),"#FFFFFF");d=ImageDraw.Draw(im);f=font(25);header=font(29,True);small=font(19)
-    d.text((16,12),"Request gap profile",font=header,fill=NAVY)
-    d.text((16,52),"Counts of reconciliation rows by draft status • not a completeness finding",font=small,fill=MUTED)
+    d.text((16,12),"Batch follow-up leads" if review.get("batch_local") else "Request gap profile",font=header,fill=NAVY)
+    d.text((16,52),"Selected batch observations • not counts of missing records" if review.get("batch_local") else "Counts of reconciliation rows by draft status • not a completeness finding",font=small,fill=MUTED)
     m=max(len(g["items"]) for g in groups)
     for i,g in enumerate(groups):
         y=95+i*68;label=g["title"];n=len(g["items"]);bg,fg=PALETTE.get(g["level"],PALETTE["review"])

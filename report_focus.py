@@ -23,8 +23,8 @@ def model_tables(text):
 
 def table_kind(header):
     low=[x.casefold().replace("*","") for x in header]
-    if "source" in low[0] and any("content" in h or "summary" in h or "relevance" in h for h in low):return "source_inventory"
     if (any("request" in h and ("identifier" in h or "item" in h) for h in low) or (low[0].strip() in ("item","request") and any("requested" in h for h in low))) and any("status" in h for h in low):return "reconciliation"
+    if ("source" in low[0] or re.fullmatch(r"(?:document(?: or record| id| name| identifier)?|record(?: id| or document| name| identifier)?|file(?: name)?)",low[0].strip())) and any(re.search(r"\b(?:content|contents|summary|relevance|classification|description)\b",h) for h in low[1:]):return "source_inventory"
     return "other"
 
 def is_large(ledger,draft):

@@ -88,9 +88,16 @@ def evidence_workbook(ledger):
                     display=display.strip("* ") or "No status identified; review required"
                     yield [label,names.get(sid,sid),sid,display,scope,raw_status," | ".join(f"{h}: {v}" for h,v in zip(header,cells))]
     add_sheet("Request reconciliation",["Draft scope","Request","Request ID","Qualified review status","Scope / qualification","Original status (audit only)","Original reconciliation row (audit only)"],reconciliation_rows(),[25,22,20,48,65,32,145])
-    gaps=ledger.get("production_gap_review") or {}
+    from batch_review_report import applicable,build
+    gaps=(ledger.get("batch_review_package") or build(ledger))["gap_review"] if applicable(ledger) else (ledger.get("production_gap_review") or {})
     add_sheet("Production gaps",["Category","Request item","Requested records","Original model status (audit only)","Documented gap","Review / follow-up","Citations","Qualification"],
         ([group["title"],item["item"],item["requested"],item["model_status"],item["gap"],item["question"],item["citations"],item["qualification"]] for group in gaps.get("groups",[]) for item in group["items"]),[39,15,50,24,65,65,55,45])
+    if applicable(ledger):
+        candidates=build(ledger,include_gap_inventory=True)["gap_inventory"]
+        add_sheet("Batch follow-up inventory",["Batch","Batch item label","Category (batch-local)","Requested wording","Batch model status (audit only)","Possible gap","Review question","Checked production locators","Qualification"],
+            ([r["batch"],r["item"],r["category"],r["requested"],r["model_status"],r["gap"],r["question"],
+              "; ".join((names.get(x["source_id"]) or x["source_id"])+" · "+x["locator"] for x in r["verified_production_locators"]),
+              "Source-located batch model statement; no independent responsiveness, global absence or completeness finding."] for r in candidates),[12,20,52,75,35,85,85,65,80])
     timeline=ledger.get("event_timelines") or {}
     for title,key in [("Underlying events","underlying_events"),("Records request timeline","records_investigation"),("Other dates","dates_for_review")]:
         add_sheet(title,["Date","Original date text","Event candidate","Source file","Source ID","Locator","Source context","Status"],

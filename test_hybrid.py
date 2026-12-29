@@ -733,9 +733,85 @@ class HybridTest(unittest.TestCase):
             self.assertIsNone(ledger["global_report_candidate"])
             self.assertIn("NO CONSOLIDATED FINDINGS",ledger["global_status"])
             self.assertIn("34 of 34 usable production units",report_text(ledger))
-            self.assertIn("Cross-batch request comparison",report_text(ledger))
+            self.assertIn("Executive assessment",report_text(ledger))
+            self.assertIn("Cross-batch request comparison",ledger["batch_comparison_display"])
+            self.assertIn("No final AI synthesis",report_text(ledger))
             self.assertIn("[Source: SYN-P | Locator: page:1]",ledger["batch_comparison_display"])
             self.assertEqual(guard.remaining,0)
+
+    def test_large_all_batch_report_restores_substantive_structure_without_global_findings(self):
+        from dify_backend import Evidence
+        from batch_comparison import compare,summary_text
+        from batch_review_report import build
+        from request_item_review import numbered_request_review
+        from ai_report_export import report_text,export
+        from portable_report import display_ledger
+        from docx import Document
+        import io,fitz,unicodedata
+        requests=[Evidence("SYN-R","line:1","1. Provide the contract authorization."),
+                  Evidence("SYN-R","line:2","2. Provide the invoice register.")]
+        sources=[{"id":"SYN-R","path":"request.txt","role":"request","status":"complete"}]
+        batches=[];all_prod=[]
+        for n in range(1,11):
+            sid=f"SYN-P-{n}";sources.append({"id":sid,"path":f"record-{n}.txt","role":"production","status":"complete"})
+            all_prod.append(Evidence(sid,"line:1",f"Fictional transaction {n}."))
+            ref=f"[Source: {sid} | Locator: line:1]"
+            wrong=f"[Source: SYN-P-{(n%10)+1} | Locator: line:1]"
+            rowlist=[f"| {i} | Fictional differently worded request {i}, version {n} | PARTIALLY PRODUCED | Candidate authorization {n} | Further documentation requires review. | Verify authority. | {ref} |" for i in range(1,41)]
+            draft=f"""## 1. Executive Summary
+- The fictional transaction {n} contains a stated authorization worth {n*100} dollars. {ref}
+- This wrong-batch assertion must not appear in the principal report. {wrong}
+## 2. Key Financial Discrepancies
+- The fictional register in batch {n} describes a different amount; confirm the signed entries. {ref}
+## 3. Document Inventory
+| Document or record | Classification and relevance |
+|---|---|
+| {sid} | Detailed fictional source summary: authorization history and invoice references. {ref} |
+## 4. Reconciliation
+| Request identifier | Requested records | Status | Responsive documents | Established deficiencies | Review requirements | Supporting evidence |
+|---|---|---|---|---|---|---|"""
+            draft+="\n"+"\n".join(rowlist)+f"\n## 5. Recommended Follow-Up\n- Ask for the referenced authorization and determine whether a later register entry resolves this issue. {ref}"
+            batches.append({"status":"reported","sources":[{"source_id":sid,"locator":"line:1"}],"report":draft})
+        ledger={"global_status":"ALL PLANNED BATCHES REPORTED — NO CONSOLIDATED FINDINGS","global_report_candidate":None,
+                "strict_extraction_coverage_gate":True,"all_planned_batches_reported":True,
+                "batch_only_review":{"planned_batches":10,"reported_batches":10,"production_units":10,"reported_units":10,"scope":"All-batch, no synthesis"},
+                "manifest":{"documents":sources,"request_sources":[{"source_id":e.source_id,"locator":e.locator} for e in requests],"production_units":435},
+                "batches":batches,"fallback_report":"\n".join(b["report"] for b in batches)}
+        ledger["batch_comparison_review"]=compare(ledger);ledger["batch_comparison_display"]=summary_text(ledger["batch_comparison_review"])
+        ledger["request_item_review"]=numbered_request_review(requests,None,all_prod,{d["id"]:d["path"] for d in sources},[(f"Batch {i}",b["report"]) for i,b in enumerate(batches,1)])
+        ledger["focused_display_draft"]=ledger["batch_comparison_display"] # old saved session; export must reconstruct
+        package=build(ledger);text=package["draft"]
+        self.assertEqual(len(ledger["batch_comparison_review"]["groups"]),400)
+        self.assertIn("## 1. Executive assessment",text);self.assertIn("fictional transaction",text)
+        self.assertIn("Substantive factual and discrepancy review",text)
+        self.assertIn("Document inventory and substantive source summaries",text)
+        self.assertIn("Detailed fictional source summary",text)
+        self.assertIn("Request-by-request source review",text);self.assertIn("Unmapped",text)
+        self.assertIn("These are not distinct requested items",text)
+        self.assertNotIn("wrong-batch assertion",text)
+        self.assertIn("No cross-batch AI synthesis",text)
+        report=report_text(ledger)
+        self.assertLess(report.index("Executive assessment"),report.index("REQUEST ITEM COVERAGE CHECK"))
+        self.assertIn("Production gaps and follow-up checklist",report)
+        self.assertNotIn("## Cross-batch request comparison",report)
+        self.assertIn("No final AI synthesis",report)
+        self.assertIn("Model-described possible gap",report)
+        self.assertIn("Executive assessment",display_ledger(ledger)["focused_display_draft"])
+        doc=Document(io.BytesIO(export(ledger,"docx")))
+        word=" ".join(p.text for p in doc.paragraphs)
+        self.assertIn("Executive assessment",word);self.assertIn("Request citation and coverage diagnostics",word)
+        with fitz.open(stream=export(ledger,"pdf"),filetype="pdf") as pdf:
+            extracted=" ".join(unicodedata.normalize("NFKC"," ".join(p.get_text() for p in pdf)).split())
+            for title in ("Executive assessment","Substantive factual and discrepancy review","Document inventory and substantive source summaries","Request-by-request source review","Recommended follow-up","Request citation and coverage diagnostics"):
+                self.assertIn(title,extracted)
+        self.assertEqual(ledger["focused_display_draft"],ledger["batch_comparison_display"])
+        self.assertEqual(len(ledger["batches"]),10)
+        from openpyxl import load_workbook
+        book=load_workbook(io.BytesIO(export(ledger,"xlsx")),read_only=True)
+        self.assertEqual(len(list(book["Batch follow-up inventory"].values)),401)
+        self.assertEqual(len(list(book["Substantive summaries"].values)),11)
+        self.assertEqual(len(list(book["Cross-batch comparison"].values)),401)
+        book.close()
 
     def test_over_limit_22_record_preflight_offers_one_call_focused_review(self):
         from guarded_investigation import execute

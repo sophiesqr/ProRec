@@ -146,15 +146,22 @@ def investigate(db_path,request_ids,production_ids,output_path,*,authorized=Fals
         ledger["request_item_review"]["observed_batch_rows"]=comparison["model_rows"]
         ledger["request_item_review"]["comparison_item_groups"]=len(comparison["groups"])
         if comparison["groups"]:
-            display_draft=summary_text(comparison)
-            ledger["batch_comparison_display"]=display_draft
+            ledger["batch_comparison_display"]=summary_text(comparison)
+        from batch_review_report import build
+        package=build(ledger)
+        ledger["batch_review_package"]=package
+        ledger["production_gap_review"]=package["gap_review"]
+        display_draft=package["draft"]
 
-    if batch_only_mode or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False:
+    if not ledger.get("batch_review_package") and (batch_only_mode or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False):
         from ai_report_export import qualify_limited_display
         from report_consistency import qualify_statuses
         display_draft=qualify_limited_display(qualify_statuses(display_draft or "",ledger["status_consistency_review"]))
         ledger["qualified_display_draft"]=display_draft
-    if is_large(ledger,display_draft):
+    if ledger.get("batch_review_package"):
+        ledger["focused_display_draft"]=display_draft
+        ledger["focused_report_review"]={"scope":ledger["batch_review_package"]["scope"],"batch_review":True}
+    elif is_large(ledger,display_draft):
         projection=focus_draft(display_draft,ledger["manifest"]["documents"])
         ledger["focused_display_draft"]=projection["draft"]
         ledger["focused_report_review"]={k:v for k,v in projection.items() if k!="draft"}

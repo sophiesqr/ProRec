@@ -29,13 +29,17 @@ def display_ledger(ledger):
             "evidence_relationships","discovery_inventory","temporal_obligations_screen","report_coverage","revision_review","financial_review","procurement_review","repeated_evidence_review",
             "focused_report_review","strict_extraction_coverage_gate","illustrative_preview","local_screening_scope","pdf_layout_review","request_item_review")
     view={k:ledger[k] for k in fields if k in ledger}
+    from batch_review_report import applicable,build
+    batch_pack=(ledger.get("batch_review_package") or build(ledger)) if applicable(ledger) else None
+    if batch_pack:
+        view["production_gap_review"]=batch_pack["gap_review"]
+        view["focused_report_review"]={"scope":batch_pack["scope"],"batch_review":True}
     raw=ledger.get("focused_display_draft") or ledger.get("qualified_display_draft") or ledger.get("batch_comparison_display") or ledger.get("global_report_candidate") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("fallback_report") or ""
-    raw=calibrated_draft(raw)
-    raw=qualify_statuses(raw,ledger.get("status_consistency_review") or [])
-    if ledger.get("batch_only_review") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False:
+    raw=batch_pack["draft"] if batch_pack else qualify_statuses(calibrated_draft(raw),ledger.get("status_consistency_review") or [])
+    if not batch_pack and (ledger.get("batch_only_review") or (ledger.get("limited_cross_group_draft") or {}).get("report") or ledger.get("strict_extraction_coverage_gate") is False):
         from ai_report_export import qualify_limited_display
         raw=qualify_limited_display(raw)
-    if is_large(ledger,raw) or len(raw)>MAX_NARRATIVE:
+    if not batch_pack and (is_large(ledger,raw) or len(raw)>MAX_NARRATIVE):
         focus=focus_draft(raw,ledger.get("manifest",{}).get("documents",[]))
         raw=focus["draft"];view["focused_report_review"]={k:v for k,v in focus.items() if k!="draft"}
     view["focused_display_draft"]=raw

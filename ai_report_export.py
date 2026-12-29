@@ -40,6 +40,8 @@ def qualify_limited_display(draft):
     return "".join(chunks)
 
 def report_text(ledger):
+    from batch_review_report import applicable,build
+    batch_pack=(ledger.get("batch_review_package") or build(ledger)) if applicable(ledger) else None
     illustrative=bool(ledger.get("illustrative_preview"))
     row_type="curated" if illustrative else "model"
     lines=["PROREC | PUBLIC RECORDS INVESTIGATION",
@@ -60,32 +62,39 @@ def report_text(ledger):
     if not isinstance(draft,str) or not draft.strip():
         draft=ledger.get("fallback_report")
         review=ledger.get("fallback_citation_review")
-        lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
         batch_review=ledger.get("batch_only_review") or {}
-        if batch_review:
-            lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
+        if batch_pack:
+            lines=["PROREC | PUBLIC RECORDS INVESTIGATION","Investigative review • selected batch-local AI statements and local evidence checks",
+                f"Scope: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units. No final AI synthesis. Verify original evidence; no overall absence, fulfillment or legal conclusion.",""]
+        else:
+            lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
+            if batch_review:
+                lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
+    if batch_pack and not draft:draft=batch_pack["draft"]
     if not isinstance(draft,str) or not draft.strip():
         raise ValueError("No investigative draft available; download the evidence ledger instead")
     comparison=ledger.get("batch_comparison_display")
-    display=calibrated_draft(comparison or draft)
+    display=batch_pack["draft"] if batch_pack else calibrated_draft(comparison or draft)
     partial=bool(limited.get("report")) or bool(ledger.get("batch_only_review")) or ledger.get("strict_extraction_coverage_gate") is False
-    if partial:
+    if partial and not batch_pack:
         lines.extend(["REVIEWED EVIDENCE ONLY — all absence/production language below describes evidence actually reviewed, never unselected, unreadable, excluded or missing originals. Overall request fulfillment remains undetermined.",""])
     consistency=ledger.get("status_consistency_review") or []
-    if consistency:
+    if consistency and not batch_pack:
         from report_consistency import qualify_statuses
         display=qualify_statuses(display,[f for f in consistency])
-    if partial:display=qualify_limited_display(display)
-    if comparison:lines.append("The principal comparison summarizes exact batch request-row matches locally. Original model drafts remain in the workbook and JSON ledger.")
-    elif display!=draft:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
+    if partial and not batch_pack:display=qualify_limited_display(display)
+    if comparison and not batch_pack:lines.append("The principal comparison summarizes exact batch request-row matches locally. Original model drafts remain in the workbook and JSON ledger.")
+    elif display!=draft and not batch_pack:lines.append("Production status wording is qualified to avoid treating a matching record as verified completeness; original model wording is retained in the JSON ledger.")
     from report_focus import focus_draft,is_large
-    focused=is_large(ledger,draft)
-    if focused:
+    focused=bool(batch_pack) or is_large(ledger,draft)
+    if focused and not batch_pack:
         focus=focus_draft(display,ledger.get("manifest",{}).get("documents",[]));display=focus["draft"]
         lines.extend(["FOCUSED REPORT — detailed evidence workbook and JSON ledger retain the original drafts, all available source summaries and full review detail.",focus["scope"]])
     item_review=ledger.get("request_item_review") or {}
+    diagnostic_start=len(lines)
     if item_review.get("candidate_count"):
-        lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} numbered candidates detected ({item_review.get('request_item_candidate_count',item_review['candidate_count'])} possible request items; {item_review.get('context_item_candidate_count',0)} context/heading candidates); {item_review['model_reconciliation_rows']} {row_type} reconciliation rows in the principal {row_type} draft. {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
+        row_summary=("No final consolidated model draft; batch-level mapping only." if batch_pack else f"{item_review['model_reconciliation_rows']} {row_type} reconciliation rows in the principal {row_type} draft.")
+        lines.extend(["REQUEST ITEM COVERAGE CHECK",f"{item_review['candidate_count']} numbered candidates detected ({item_review.get('request_item_candidate_count',item_review['candidate_count'])} possible request items; {item_review.get('context_item_candidate_count',0)} context/heading candidates); {row_summary} {item_review['status']}.",item_review["scope"],"Open the Numbered request candidates sheet for the source-linked item checklist.",""])
         if "mapped_item_candidates" in item_review:lines.append(f"{item_review['mapped_item_candidates']} request candidates linked to a unique exact-source {row_type} row; {item_review['unmapped_item_candidates']} require item-level review. A row link is not a completeness finding.")
         if "observed_batch_rows" in item_review:lines.append(f"{item_review['observed_batch_rows']} batch-local model rows observed; {item_review['comparison_item_groups']} exact comparison groups. Those counts do not establish one-to-one coverage.")
     if item_review.get("rows_without_numbered_anchor"):lines.append(f"{item_review['rows_without_numbered_anchor']} reconciliation rows lack a recognized numbered-item anchor; some may concern unnumbered request text.")
@@ -98,9 +107,11 @@ def report_text(ledger):
                 short=excerpt[:220]+("…" if len(excerpt)>220 else "")
                 lines.append(f"- Item {r['marker']}: {short} [Source: {r['source_id']} | Locator: {r['locator']}]. "+(" ".join(r.get("mapping_review_reasons",[])) or "No unique model row link established."))
             if len(missing)>8:lines.append(f"{len(missing)-8} more candidates in the complete evidence workbook.")
+    diagnostics=lines[diagnostic_start:] if batch_pack else []
+    if batch_pack:del lines[diagnostic_start:]
     from production_gaps import production_gaps,checklist_text
-    checklist=[]
-    if ledger.get("global_report_candidate") or limited.get("report"):
+    checklist=checklist_text(batch_pack["gap_review"]) if batch_pack else []
+    if not batch_pack and (ledger.get("global_report_candidate") or limited.get("report")):
         gap_review=ledger.get("production_gap_review") or production_gaps(draft,limited=not bool(ledger.get("global_report_candidate")) or ledger.get("strict_extraction_coverage_gate") is False)
         if focused:
             # Keep category counts and prioritize actionable gap rows. Full checklist is in workbook.
@@ -113,7 +124,7 @@ def report_text(ledger):
                 gap_review=dict(gap_review,groups=shown,scope=gap_review["scope"]+f" Showing 18 of {gap_count} items. Category counts: "+"; ".join(f"{g['title']}: {len(g['items'])}" for g in gap_review["groups"])+". Full checklist in the evidence workbook.")
         checklist=checklist_text(gap_review)
     # Keep the actual case narrative in front, with the actionable checklist immediately after.
-    summary=re.search(r"(?im)^#{1,2}\s+(?:\d+[.)]\s*)?(?:executive summary|overview|summary)\b[^\n]*$",display)
+    summary=re.search(r"(?im)^#{1,2}\s+(?:\d+[.)]\s*)?(?:executive summary|executive assessment|overview|summary)\b[^\n]*$",display)
     if checklist and summary:
         next_section=re.search(r"(?m)^#{1,2}\s+[^\n]+$",display[summary.end():])
         split=summary.end()+next_section.start() if next_section else len(display)
@@ -223,6 +234,10 @@ def report_text(ledger):
             if focused and (len(finding["automatic_renewal_language"])>3 or len(finding["renewal_candidates"])>3):lines.append("Additional related clauses and candidate records retained in JSON ledger.")
             lines.extend([finding["qualification"],finding["followup"],""])
     if focused and len(temporal.get("findings",[]))>10:lines.append(f"{len(temporal['findings'])-10} additional temporal leads retained in the JSON ledger.")
+    if batch_pack:
+        lines.extend(["## Request citation and coverage diagnostics",*diagnostics])
+        stats=batch_pack["diagnostics"]
+        lines.append(f"Selected {stats['selected_narrative']} complete source-linked statements, {stats['selected_inventory']} model inventory summaries and {stats['selected_gap_rows']} batch-local follow-up rows. All unselected, unanchored and unresolved model statements remain in the full drafts.")
     lines.append("EVIDENCE COVERAGE")
     coverage=ledger.get("report_coverage")
     if coverage:
@@ -335,7 +350,9 @@ def export(ledger,kind):
     if kind in ("docx","pdf"):
         names={d["id"]:d["path"] for d in ledger.get("manifest",{}).get("documents",[])}
         from report_visuals import visuals_for
-        figures=visuals_for(ledger,names)
+        from batch_review_report import applicable,build
+        visual_ledger=dict(ledger,production_gap_review=(ledger.get("batch_review_package") or build(ledger))["gap_review"]) if applicable(ledger) else ledger
+        figures=visuals_for(visual_ledger,names)
         return (export_docx if kind=="docx" else export_pdf)(text,names,figures)
     if kind=="md":return text.encode("utf-8")
     raise ValueError("Unsupported report export format")
