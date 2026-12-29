@@ -89,6 +89,28 @@ class HybridTest(unittest.TestCase):
         self.assertIn("not an actual delivery",report["scope"])
         self.assertEqual(prior["anchors"][0]["labels"],["Not identified in this batch"])
 
+    def test_custodian_delivery_register_distinguishes_copies_and_late_reported_receipt(self):
+        from delivery_register import seal,review
+        from matter_index import build_index,source_id,digest_text
+        files={p:{"category":"production","sha256":digest_text(body)} for p,body in (("requester.txt","same"),("later.txt","same"),("duplicate.txt","same"),("clearer.txt","clearer"))}
+        fields={"custodian":"Custodian A","request_ref":"Request 1","date":"2026-12-01","timezone":"America/Chicago","basis":"Requester supplied copy"}
+        old=seal([dict(fields,kind="requester or independent copy",paths=["requester.txt"]),dict(fields,custodian="Custodian B",kind="previously delivered copy",paths=["requester.txt"])],files)
+        job={"id":"a"*24,"matter_context":{"cutoff":"2026-12-01"},"delivery_register":old}
+        sources=[{"path":"requester.txt","source_id":source_id("requester.txt"),"sha256":files["requester.txt"]["sha256"],"category":"production","indexed":True}]
+        previous=build_index(job,{},sources)
+        self.assertEqual(review(old)["receipt_lead_count"],0)
+        new_fields=dict(fields,date="2026-12-15",basis="Email production acknowledgment, paragraph 1")
+        current=seal([dict(new_fields,kind="new custodian delivery",paths=["later.txt"]),dict(new_fields,kind="new custodian delivery",paths=["duplicate.txt"]),dict(new_fields,kind="duplicate copy",paths=["duplicate.txt"]),dict(new_fields,kind="clearer scan or replacement",paths=["clearer.txt"])],files)
+        result=review(current,previous,2)
+        self.assertEqual(result["receipt_lead_count"],1)
+        lead=result["receipt_leads"][0]
+        self.assertEqual((lead["custodian"],lead["request_ref"],lead["date"]),("Custodian A","Request 1","2026-12-15"))
+        self.assertEqual(lead["versions"],[2])
+        self.assertEqual(len(result["rows"]),6)
+        self.assertIn("not independently verified",result["scope"])
+        self.assertEqual(previous["context"]["cutoff"],"2026-12-01")
+        with self.assertRaises(ValueError):seal([dict(fields,kind="new custodian delivery",paths=["not-uploaded.txt"])],files)
+
     def test_execution_guard(self):
         from execution_guard import ExecutionGuard
         g=ExecutionGuard(3)

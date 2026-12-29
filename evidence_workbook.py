@@ -44,6 +44,12 @@ def evidence_workbook(ledger):
         ["Large cells","Excel limits each cell; exceptionally long nested values are identified as excerpts. Full data is always in the JSON ledger."],
     ],[26,105])
     coverage={d.get("source_id"):d for d in (ledger.get("report_coverage") or {}).get("documents",[]) if d.get("source_id")}
+    delivery=ledger.get("delivery_register") or {}
+    if delivery.get("rows"):
+        add_sheet("Reported delivery register",["Version","Kind","Custodian (user supplied)","Request reference","Reported date","Time zone / qualification","Basis (unverified)","Filename","SHA-256","Qualification"],
+            ([r["version"],r["kind"],r["custodian"],r["request_ref"],r["date"],r["timezone"],r["basis"],f["path"],f["sha256"],r["qualification"]] for r in delivery["rows"] for f in r["files"]),[12,35,35,40,18,25,90,50,66,60])
+        add_sheet("Reported receipt leads",["Custodian","Request reference","Reported date","Time zone / qualification","Basis","Versions","Files","Scope"],
+            ([r["custodian"],r["request_ref"],r["date"],r["timezone"],r["basis"],r["versions"],r["files"],delivery["scope"]] for r in delivery["receipt_leads"]),[35,40,18,30,90,22,90,110])
     if ledger.get("portable_history_warning"):
         add_sheet("Continuation limitation",["Qualification"],[[ledger["portable_history_warning"]]],[110])
     history=ledger.get("portable_continuation") or {}

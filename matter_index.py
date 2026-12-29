@@ -28,7 +28,7 @@ def filename(value):
     return value
 def encoded(value):return json.dumps(value,ensure_ascii=False,separators=(",",":")).encode("utf-8")
 def validate_snapshot(index):
-    exact(index,("schema","matter_key","version","saved_at","context","sources","anchors"))
+    exact(index,("schema","matter_key","version","saved_at","context","sources","anchors")+(("deliveries",) if isinstance(index,dict) and "deliveries" in index else ()))
     if index["schema"]!=SCHEMA:raise ValueError("Unsupported matter index version")
     if not isinstance(index["matter_key"],str) or not re.fullmatch(r"MATTER-[a-f0-9]{24}",index["matter_key"]):raise ValueError("Invalid matter key")
     if type(index["version"]) is not int or not 1<=index["version"]<=10000:raise ValueError("Invalid matter version")
@@ -63,10 +63,16 @@ def validate_snapshot(index):
             exact(ref,("source_id","locator"))
             if ref["source_id"] not in by_id:raise ValueError("Unknown historical reference")
             text(ref["locator"],400)
+    from delivery_register import validate as validate_deliveries
+    for group in validate_deliveries(index.get("deliveries",[])):
+        for f in group["files"]:
+            r=by_id.get(source_id(f["path"]))
+            if not r or r["sha256"]!=f["sha256"] or r["category"] not in ("production","correspondence"):
+                raise ValueError("Delivery metadata does not match snapshot source")
     return index
 
 def validate(index):
-    exact(index,("schema","matter_key","version","saved_at","context","sources","anchors","history"))
+    exact(index,("schema","matter_key","version","saved_at","context","sources","anchors","history")+(("deliveries",) if isinstance(index,dict) and "deliveries" in index else ()))
     history=index["history"]
     if not isinstance(history,list) or len(history)>20:raise ValueError("Matter history exceeds version limit; keep earlier indexes separately")
     current={k:v for k,v in index.items() if k!="history"}
@@ -123,7 +129,7 @@ def build_index(job,ledger=None,sources=None):
     history=[] if baseline is None else baseline["history"]+[{k:v for k,v in baseline.items() if k!="history"}]
     return validate({"schema":SCHEMA,"matter_key":job.get("matter_key") or "MATTER-"+job["id"],
         "version":job.get("matter_version",1),"saved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "context":validated(job.get("matter_context")),"sources":sources,"anchors":anchors_for(ledger,sources),"history":history})
+        "context":validated(job.get("matter_context")),"sources":sources,"anchors":anchors_for(ledger,sources),"deliveries":job.get("delivery_register",[]),"history":history})
 
 def import_index(index,expected_key,confirmed):
     validate(index)

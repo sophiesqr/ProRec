@@ -70,6 +70,12 @@ def report_text(ledger):
             lines.extend(["BATCH-LOCAL DRAFTS ONLY — NOT GLOBAL FINDINGS","",])
             if batch_review:
                 lines.extend([f"All-batch reading: {batch_review['reported_batches']} of {batch_review['planned_batches']} batches reported; {batch_review['reported_units']} of {batch_review['production_units']} usable production units in successfully reported batches.",batch_review["scope"],"Every batch draft is retained in the evidence workbook and JSON ledger.",""])
+    deliveries=ledger.get("delivery_register") or {}
+    if deliveries.get("rows"):
+        lines.extend(["## Reported delivery register (user supplied)",deliveries["scope"],f"{deliveries['receipt_lead_count']} exact reported receipt lead groups; not confirmed deliveries."])
+        for row in deliveries["rows"][:25]:
+            lines.append(f"• Version {row['version']} | {row['custodian'] or 'Unknown custodian'} | {row['request_ref'] or 'Unknown request'} | {row['date'] or 'Unknown date'} {row['timezone']} | {row['kind']} | {row['qualification']}. Files: "+", ".join(f["path"] for f in row["files"])+". Basis: "+" ".join(row["basis"].split()))
+        lines.extend(["Complete register and separate receipt lead groups in workbook/ledger.",""])
     if ledger.get("portable_history_warning"):lines.append(ledger["portable_history_warning"])
     history=ledger.get("portable_continuation") or {}
     if history:

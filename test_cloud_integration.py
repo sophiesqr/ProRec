@@ -178,6 +178,10 @@ class CloudIntegration(unittest.TestCase):
                     s,h,b=call("/upload/"+jid,data,cookie=cookie,token=token,raw=True,extra={"X-File-Name":name})
                     self.assertEqual(s,200,b)
                 post("/categories/"+jid,{name:"request" if name=="request.txt" else "production" for name,_ in uploads})
+                group={"paths":["contract.txt"],"kind":"requester or independent copy","custodian":"SYN-A","request_ref":"SYN-R","date":"2026-12-01","timezone":"CT","basis":"User reported requester copy"}
+                post("/guided/delivery-register",{"job_id":jid,"groups":[group],"confirmed":True})
+                post("/guided/delivery-register",{"job_id":jid,"groups":[group],"confirmed":True},400)
+
                 staged=json.loads(post("/guided/jobs",{}))[0]
                 self.assertTrue(staged["staged_ready"]);self.assertEqual(staged["files"],len(uploads));self.assertFalse(model.called)
 
@@ -281,6 +285,8 @@ class CloudIntegration(unittest.TestCase):
                 self.assertEqual(ledger["matter_context"]["included_in_authorized_ai_context"],partial)
                 index=json.loads(post("/guided/matter-index",{"job_id":jid}))
                 self.assertEqual(index["version"],1)
+                self.assertEqual(index["deliveries"][0]["kind"],"requester or independent copy")
+                self.assertEqual(ledger["delivery_register"]["receipt_lead_count"],0)
                 self.assertEqual(index["context"]["matter_id"],"SYN-CONTEXT")
                 self.assertTrue(all("sha256" in r for r in index["sources"]))
                 self.assertNotIn(token,json.dumps(index))
@@ -302,6 +308,7 @@ class CloudIntegration(unittest.TestCase):
                     status,_,body=call("/upload/"+j2,data,cookie=other,token=other_token,raw=True,extra={"X-File-Name":name})
                     self.assertEqual(status,200,body)
                 other_post("/categories/"+j2,{"request.txt":"request","new-copy.txt":"production"})
+                other_post("/guided/delivery-register",{"job_id":j2,"confirmed":True,"groups":[dict(group,paths=["new-copy.txt"],kind="new custodian delivery",date="2026-12-15",basis="User-reported later delivery")]})
                 other_post("/start/"+j2,{})
                 def other_status():
                     status,_,body=call("/status/"+j2,cookie=other,token=other_token)
@@ -316,6 +323,8 @@ class CloudIntegration(unittest.TestCase):
                 self.assertIn("Prior source missing",prev2["portable_baseline_review"]["counts"])
                 local2=other_post("/guided/local-review",sel2)
                 self.assertEqual(local2["portable_continuation"]["prior_version"],1)
+                self.assertEqual(local2["delivery_register"]["receipt_lead_count"],1)
+                self.assertEqual(len(local2["delivery_register"]["rows"]),2)
                 next_index=other_post("/guided/matter-index",{"job_id":j2})
                 self.assertEqual(next_index["matter_key"],index["matter_key"])
                 self.assertEqual(next_index["version"],2)

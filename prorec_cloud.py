@@ -532,7 +532,7 @@ class Gateway(BaseHTTPRequestHandler):
                     return inner.send_data(200,guided_html(workspace.token,release_caption()).encode("utf-8"),"text/html; charset=utf-8")
                 if path.startswith("/discard/") and any(j.get("ai_status",{}).get("state")=="running" for j in workspace.jobs.values()):
                     return inner.js(409,{"error":"Wait for AI analysis before discarding investigations"})
-                if path not in ("/guided/jobs", "/guided/matter-context", "/guided/matter-import", "/guided/matter-index", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
+                if path not in ("/guided/jobs", "/guided/matter-context", "/guided/matter-import", "/guided/matter-index", "/guided/delivery-register", "/guided/local-review", "/guided/local-review-export", "/ai/jobs", "/ai/inventory", "/ai/preflight", "/ai/allowance", "/ai/execute", "/ai/result", "/ai/status", "/ai/deadline", "/ai/export", "/ai/source", "/ai/extend", "/session/delete"):
                     return super().dispatch(method)
                 import json
                 from browser_preflight import inventory, preflight
@@ -588,6 +588,13 @@ class Gateway(BaseHTTPRequestHandler):
                         job["matter_context"]=merge(job.get("matter_context"),payload.get("fields"))
                         job["share_context"]=payload["share_context"];job["context_set"]=True
                         return inner.js(200,{"saved":True,"external_calls_made":0})
+                    if path=="/guided/delivery-register":
+                        from delivery_register import seal
+                        if job["state"]!="uploading" or job["mode"]!="mixed" or not (job["folder"]/"input_categories.json").is_file() or job.get("delivery_register_set") or payload.get("confirmed") is not True:
+                            raise ValueError("Delivery notes require staged categorized public records")
+                        manifest=json.loads((job["folder"]/"input_categories.json").read_text(encoding="utf-8"))["files"]
+                        job["delivery_register"]=seal(payload.get("groups"),manifest);job["delivery_register_set"]=True
+                        return inner.js(200,{"saved":True,"external_calls_made":0})
                     if job["state"] not in ("complete","failed") or not job["db"].is_file():
                         raise ValueError("Finished extraction attempt with an evidence database required")
                     if path=="/guided/matter-index":
@@ -608,6 +615,9 @@ class Gateway(BaseHTTPRequestHandler):
                             if job.get("portable_baseline"):
                                 from matter_index import compare,inventory as source_inventory
                                 review["portable_continuation"]=compare(job["portable_baseline"],source_inventory(job),review)
+                            from delivery_register import review as review_delivery
+                            delivery=review_delivery(job.get("delivery_register",[]),job.get("portable_baseline"),job.get("matter_version",1))
+                            if delivery["rows"]:review["delivery_register"]=delivery
                             if path=="/guided/local-review-export":
                                 from evidence_workbook import evidence_workbook
                                 data=evidence_workbook(review)
@@ -716,7 +726,7 @@ class Gateway(BaseHTTPRequestHandler):
                                 baseline=job.get("portable_baseline")
                                 ledger=execute(job["db"],payload["request_ids"],payload["production_ids"],output,
                                     guard=ai_guard,secret=payload.get("operator_secret"),consent=payload.get("consent"),
-                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),matter_context=job.get("matter_context"),share_context=job.get("share_context",False),continuation_index=baseline,current_sources=source_inventory(job) if baseline else None,portable_history_warning=job.get("portable_history_warning"),
+                                    approved_calls=payload.get("approved_calls"),uploaded_names=list(job["files"]),rejected_uploads=job.get("rejected_uploads",{}),revision_context=revision_context,prior_ledger=prior_ledger,mode=payload.get("mode","full"),matter_context=job.get("matter_context"),share_context=job.get("share_context",False),continuation_index=baseline,current_sources=source_inventory(job) if baseline else None,portable_history_warning=job.get("portable_history_warning"),delivery_groups=job.get("delivery_register",[]),matter_version=job.get("matter_version",1),
                                     progress=lambda detail: job.update(ai_status={"state":"running",**detail}))
                                 job["ai_status"]={"state":"complete","global_status":ledger["global_status"]}
                             except Exception:
@@ -752,6 +762,10 @@ class Gateway(BaseHTTPRequestHandler):
                     result=preflight(job["db"],payload["request_ids"],payload["production_ids"],uploaded_names=job["files"],rejected_uploads=job.get("rejected_uploads",{}),matter_context=job.get("matter_context") if job.get("share_context") else None)
                     result["matter_context_included_in_ai_plan"]=bool(job.get("share_context") and job.get("matter_context"))
                     result["matter_context"]=dict(job.get("matter_context",{}))
+                    from delivery_register import review as review_delivery
+                    delivery=review_delivery(job.get("delivery_register",[]),job.get("portable_baseline"),job.get("matter_version",1))
+                    if delivery["rows"]:result["delivery_register"]=delivery
+
                     if job.get("portable_history_warning"):result["portable_history_warning"]=job["portable_history_warning"]
                     if job.get("portable_baseline"):
                         from matter_index import compare_sources,inventory as source_inventory
