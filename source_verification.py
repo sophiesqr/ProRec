@@ -85,7 +85,10 @@ def reference_candidates(report,source_names=None):
     def entry(source,raw,a,b,syntax):
         return {"source_id":resolve(source),"locator":raw.strip("`"),"locators":expand_locator(raw),
                 "syntax":syntax,"adjacent_quote":adjacent_quote(report,a)}
-    for m in re.finditer(r"\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]",report,re.I):
+    # Markdown table writers escape the delimiter as \|. The escape is
+    # formatting, not part of the source identifier; accept exactly that
+    # optional delimiter escape while keeping ID and locator checks exact.
+    for m in re.finditer(r"\[Source:\s*([^\]|]+?)\s*\\?\|\s*Locator:\s*([^\]]+)\]",report,re.I):
         seen.append(m.span());yield entry(m[1],m[2],*m.span(),"canonical")
     natural=re.compile(r"(?<![A-Za-z0-9_.-])"+wrap+r"(?P<source>"+source_pattern+r")"+close+r"\s*(?:[,·:]|\()\s*(?P<loc>"+LOCATOR_PATTERN+r")",re.I)
     for m in natural.finditer(report):

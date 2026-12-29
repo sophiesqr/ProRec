@@ -739,6 +739,39 @@ class HybridTest(unittest.TestCase):
             self.assertIn("[Source: SYN-P | Locator: page:1]",ledger["batch_comparison_display"])
             self.assertEqual(guard.remaining,0)
 
+    def test_markdown_escaped_citation_delimiter_and_saved_ledger_recovery(self):
+        from dify_backend import Evidence
+        from source_verification import verify_report_references
+        from request_item_review import numbered_request_review
+        from recover_batch_report import recheck
+        req=[Evidence("SYN-R","line:2","1. Provide invoice."),Evidence("SYN-R","line:3","2. Provide authorization.")]
+        prod=[Evidence("SYN-P","page:7","fictional invoice")]
+        draft=r"""## Executive Summary
+The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
+| Request item | Requested records | Status | Supporting evidence |
+|---|---|---|---|
+| 1 | Invoice | PARTIALLY PRODUCED | [Source: SYN-R \| Locator: line:2]; [Source: SYN-P \| Locator: page:7] |
+| 2 | Authorization | NOT PRODUCED | [Source: SYN-R \| Locator: line:3]; [Source: SYN-P \| Locator: page:99] |"""
+        checks=verify_report_references(draft,req+prod)
+        self.assertEqual(checks["count"],5)
+        self.assertEqual(checks["unresolved"],1)
+        self.assertEqual(checks["references"][-1]["missing_locators"],["page:99"])
+        self.assertEqual(verify_report_references(r"[Source: SYN-P-UNKNOWN \| Locator: page:7]",prod)["unresolved"],1)
+        l={"manifest":{"documents":[{"id":"SYN-R","path":"request.txt","role":"request"},{"id":"SYN-P","path":"invoice.pdf","role":"production"}],
+            "request_sources":[{"source_id":e.source_id,"locator":e.locator} for e in req]},
+            "batch_only_review":{"planned_batches":2,"reported_batches":1,"production_units":2,"reported_units":1,"scope":"batch only"},
+            "batches":[{"status":"reported","report":draft,"sources":[{"source_id":"SYN-P","locator":"page:7"}],"citation_review":{"unresolved":5}}],
+            "request_item_review":numbered_request_review(req,None,prod),
+            "global_report_candidate":None,"fallback_report":draft}
+        repaired=recheck(l)
+        self.assertEqual(repaired["recovery_notes"]["rechecked_unresolved_locator_checks"],1)
+        self.assertEqual(repaired["recovery_notes"]["rechecked_mapped_request_candidates"],2)
+        self.assertEqual(l["request_item_review"]["mapped_item_candidates"],0)
+        self.assertEqual(repaired["batches"][0]["report"],draft)
+        self.assertEqual(repaired["batch_comparison_review"]["model_rows"],2)
+        self.assertIn("Substantive factual and discrepancy review",repaired["focused_display_draft"])
+        self.assertNotIn("page:99",repaired["batch_review_package"]["draft"])
+
     def test_large_all_batch_report_restores_substantive_structure_without_global_findings(self):
         from dify_backend import Evidence
         from batch_comparison import compare,summary_text

@@ -56,6 +56,8 @@ Open the **[free fictional example](https://sophiesqr.github.io/ProRec/)** to ex
 - **Evidence coverage and citations:** report missing or excluded files/pages and selected-evidence omissions; test explicit source-locator existence. A filterable evidence workbook separates qualified review statuses from original model assertions retained for audit only, and includes detailed source summaries, request reconciliation, dates, people and relationships; the JSON ledger retains complete supporting diagnostics.
 - **Optional statutory issue spotting:** Louisiana public records law screening and conditional timing calculations, requiring independent legal review. No automated legal determination.
 
+Recover a previously saved all-batch analysis without additional model calls using `python recover_batch_report.py <saved-ledger.json> <new-output-folder>`. This rechecks exact locator syntax against the retained batch manifests, preserves the raw drafts, and creates a separate rechecked ledger and Word/PDF/Excel review pack. Keep sensitive ledgers private; this does not re-examine original text or page images.
+
 For report design principles, see [REPORT_DESIGN.md](REPORT_DESIGN.md).
 
 ## Architecture and validation

@@ -247,7 +247,7 @@ class BrowserUI(unittest.TestCase):
                 ingest.ingest(db,r,False,"eng")
                 sid=db.execute("SELECT id FROM documents WHERE path='fictional.txt'").fetchone()[0]
                 rid=db.execute("SELECT id FROM documents WHERE path='request.txt'").fetchone()[0]
-            draft=f"## Executive Summary\n[Source: {sid} | Locator: line:1]"
+            draft=f"## Executive Summary\n[Source: {sid} \\| Locator: line:1]"
             req=numbered_request_review([Evidence(rid,"line:1","1. Provide fictional invoice.")],draft)
             html=create_html({"global_report_candidate":draft,"manifest":{"documents":[{"id":sid,"path":"fictional.txt","status":"complete","role":"production"},{"id":rid,"path":"request.txt","status":"complete","role":"request"}]},"request_item_review":req},root/"index.sqlite",r).decode()
             with sync_playwright() as p:

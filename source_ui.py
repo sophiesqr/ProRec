@@ -74,7 +74,7 @@ function sourceHelper(names,fetchSource){
  }
  function append(parent,value,defaultSource=null){
   const s=String(value||"");const candidates=[];
-  for(const m of s.matchAll(/\[Source:\s*([^\]|]+)\s*\|\s*Locator:\s*([^\]]+)\]/gi))if(resolve(m[1]))candidates.push({start:m.index,end:m.index+m[0].length,id:resolve(m[1]),loc:m[2],quote:adjacentQuote(s,m.index)});
+  for(const m of s.matchAll(/\[Source:\s*([^\]|]+?)\s*\\?\|\s*Locator:\s*([^\]]+)\]/gi))if(resolve(m[1]))candidates.push({start:m.index,end:m.index+m[0].length,id:resolve(m[1]),loc:m[2],quote:adjacentQuote(s,m.index)});
   if(natural){natural.lastIndex=0;for(const m of s.matchAll(natural))if(resolve(m[1])&&!candidates.some(c=>m.index<c.end&&m.index+m[0].length>c.start))candidates.push({start:m.index,end:m.index+m[0].length,id:resolve(m[1]),loc:m[2],quote:adjacentQuote(s,m.index)});}
   // In an inventory row the first cell identifies the document; standalone locators refer to that same record.
   if(defaultSource&&resolve(defaultSource)){const r=new RegExp(locationSequence,"gi");for(const m of s.matchAll(r))if(!candidates.some(c=>m.index<c.end&&m.index+m[0].length>c.start))candidates.push({start:m.index,end:m.index+m[0].length,id:resolve(defaultSource),loc:m[0],quote:adjacentQuote(s,m.index)});}
