@@ -93,7 +93,14 @@ def evidence_workbook(ledger):
     add_sheet("Production gaps",["Category","Request item","Requested records","Original model status (audit only)","Documented gap","Review / follow-up","Citations","Qualification"],
         ([group["title"],item["item"],item["requested"],item["model_status"],item["gap"],item["question"],item["citations"],item["qualification"]] for group in gaps.get("groups",[]) for item in group["items"]),[39,15,50,24,65,65,55,45])
     if applicable(ledger):
-        candidates=build(ledger,include_gap_inventory=True)["gap_inventory"]
+        review_pack=build(ledger,include_gap_inventory=True)
+        candidates=review_pack["gap_inventory"]
+        add_sheet("Original request reconciliation",["Original request file","Exact request locator","Original item marker","Original request wording","Qualified review outcome","Linked batch model statuses (local only)","Checked batch production locators","Separate lexical retrieval leads","Mapping qualification"],
+            ([names.get(r["source_id"],r["source_id"]),r["locator"],r["marker"],r["text"],r["review_outcome"],
+              "; ".join(row["draft_scope"]+": "+row["qualified_label"] for row in r["linked_rows"]),
+              "; ".join((names.get(x["source_id"]) or x["source_id"])+" · "+x["locator"] for x in r["checked_production_locators"]),
+              "; ".join((names.get(x["source_id"]) or x["source_id"])+" · "+x["locator"] for x in r.get("candidate_locations",[])),
+              "Original item anchored only if exact request locator and marker/wording mapped. No overall absence, completeness or responsiveness certification."] for r in review_pack["request_matrix"]),[40,24,20,100,65,65,90,90,70])
         add_sheet("Batch follow-up inventory",["Batch","Batch item label","Category (batch-local)","Requested wording","Batch model status (audit only)","Possible gap","Review question","Checked production locators","Qualification"],
             ([r["batch"],r["item"],r["category"],r["requested"],r["model_status"],r["gap"],r["question"],
               "; ".join((names.get(x["source_id"]) or x["source_id"])+" · "+x["locator"] for x in r["verified_production_locators"]),

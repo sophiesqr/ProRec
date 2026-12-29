@@ -769,6 +769,13 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
         self.assertEqual(l["request_item_review"]["mapped_item_candidates"],0)
         self.assertEqual(repaired["batches"][0]["report"],draft)
         self.assertEqual(repaired["batch_comparison_review"]["model_rows"],2)
+        from batch_review_report import build
+        matrix=build(repaired,include_gap_inventory=True)["request_matrix"]
+        self.assertIn("candidate evidence",matrix[0]["review_outcome"])
+        self.assertIn("overall status unknown",matrix[1]["review_outcome"])
+        self.assertEqual(matrix[1]["linked_rows"][0]["qualified_label"],"Not identified in this batch")
+        self.assertFalse(matrix[1]["checked_production_locators"])
+
         self.assertIn("Substantive factual and discrepancy review",repaired["focused_display_draft"])
         self.assertNotIn("page:99",repaired["batch_review_package"]["draft"])
 
@@ -841,6 +848,7 @@ The fictional invoice lists a stated price. [Source: SYN-P \| Locator: page:7]
         self.assertEqual(len(ledger["batches"]),10)
         from openpyxl import load_workbook
         book=load_workbook(io.BytesIO(export(ledger,"xlsx")),read_only=True)
+        self.assertEqual(len(list(book["Original request reconciliation"].values)),3)
         self.assertEqual(len(list(book["Batch follow-up inventory"].values)),401)
         self.assertEqual(len(list(book["Substantive summaries"].values)),11)
         self.assertEqual(len(list(book["Cross-batch comparison"].values)),401)

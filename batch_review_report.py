@@ -133,6 +133,44 @@ def source_heading(header):
     low=[flat(h).casefold() for h in header]
     return table_kind(header)!="reconciliation" and bool(re.search(r"\b(?:source|document|record|file)\b",low[0])) and any(re.search(r"\b(?:classification|contents|summary|relevance|description)\b",x) for x in low[1:])
 
+def original_request_matrix(ledger,mapped_rows):
+    """Only saved exact original-item links are used; no guessed semantic mapping."""
+    from batch_comparison import label_kind
+    def label(status):
+        st=flat(status).strip("* ")
+        if label_kind(st)=="no_match_reported":return "Not identified in this batch"
+        if st.casefold()=="fully produced":return "Record identified; completeness unverified"
+        if label_kind(st)=="reference_only":return "Reference only (batch label)"
+        if label_kind(st)=="candidate_reported":return "Possible responsive evidence (batch label)"
+        return st or "Review required"
+    matrix=[]
+    for r in request_rows(ledger):
+        linked=[]
+        for candidate in r.get("model_row_candidates",[]):
+            key=(candidate.get("draft_scope"),candidate.get("row_number"))
+            row=mapped_rows.get(key)
+            if row is not None:linked.append(dict(row,draft_scope=key[0],row_number=key[1],qualified_label=label(row.get("status",""))))
+        refs=[]
+        for row in linked:
+            for ref in row["refs"]:
+                if ref not in refs:refs.append(ref)
+        # No aggregate production/completeness finding. Positive evidence may
+        # exist in unlinked batches, even when all linked rows say not identified.
+        kinds={label_kind(x["status"]) for x in linked}
+        if any(label_kind(x["status"])=="candidate_reported" and x["refs"] for x in linked):
+            outcome="Model-reported candidate evidence in a linked batch — verify"
+        elif any(label_kind(x["status"])=="reference_only" and x["refs"] for x in linked):
+            outcome="Related reference in a linked batch — verify substantive response"
+        elif linked and kinds=={"no_match_reported"}:
+            outcome="No positive match in linked batch rows; overall status unknown"
+        elif linked:
+            outcome="Linked batch row(s) require verification; overall status unknown"
+        else:
+            outcome="Unmapped — original request source available; review required"
+        if len(kinds)>1:outcome+="; batch labels differ"
+        matrix.append(dict(r,linked_rows=linked,checked_production_locators=refs,review_outcome=outcome))
+    return matrix
+
 def build(ledger,*,include_gap_inventory=False):
     manifest=ledger.get("manifest",{})
     rows=defaultdict(list);tally=Counter();inventory=[];gaps=defaultdict(list);mapped_rows={}
@@ -157,13 +195,13 @@ def build(ledger,*,include_gap_inventory=False):
                 for raw,cells in table:
                     row_number+=1
                     refs=verified(raw,ctx,tally)
-                    if not refs:continue
                     status=get(header,cells,("status",))
+                    mapped_rows[(f"Batch {number}",row_number)]={"refs":refs,"status":status}
+                    if not refs:continue
                     requested=get(header,cells,("requested records","requested record","request scope"))
                     responsive=get(header,cells,("responsive record","responsive document"))
                     gap=get(header,cells,("deficienc","gap"))
                     question=get(header,cells,("uncertaint","review requirement"))
-                    mapped_rows[(f"Batch {number}",row_number)]={"refs":refs,"status":status}
                     if label_kind(status) not in ("candidate_reported","reference_only") or not (responsive or gap):continue
                     label="Record identified; completeness unverified" if status.casefold().strip("* ")=="fully produced" else status
                     value="; ".join(x for x in ("Requested wording in batch row: "+requested,"Batch model status: "+label,
@@ -216,7 +254,7 @@ def build(ledger,*,include_gap_inventory=False):
         if items:gap_groups.append({"level":level,"title":title,"items":items})
     gap_review={"scope":"Selected source-linked batch follow-up leads, not counts of unique missing records. Every batch may have considered overlapping requests. No global absence or completeness finding.",
                 "groups":gap_groups,"limited":True,"batch_local":True,"unparsed":False}
-    requested=request_rows(ledger)
+    requested=original_request_matrix(ledger,mapped_rows)
     display=["## 1. Executive assessment",SCOPE]
     if primary:
         for r in primary:display.append(f"- **Batch {r['batch']} draft — review:** {r['text']}")
@@ -236,15 +274,11 @@ def build(ledger,*,include_gap_inventory=False):
         for r in requested[:18]:
             links=[{"source_id":r["source_id"],"locator":r["locator"]}]
             possible=r.get("candidate_locations",[])[:2]
-            reports=[mapped_rows[(c["draft_scope"],c["row_number"])] for c in r.get("model_row_candidates",[]) if (c.get("draft_scope"),c.get("row_number")) in mapped_rows]
-            exact_refs=[]
-            for row in reports:
-                for ref in row["refs"]:
-                    if ref not in exact_refs:exact_refs.append(ref)
-            status=("Exact request anchor in "+str(len(reports))+" source-located batch row(s); verify production matches" if reports else
-                    "Exact request row link, but no verified production locator in linked row" if r.get("model_row_candidates") else
-                    "Unmapped — citation review needed; not a missing-record finding")
-            display.append(f"| {cell(r['marker'])} | {cell(trim(r.get('text'),300))} | {status} | {cite(links)}"+("; Linked batch locators: "+cite(exact_refs[:4]) if exact_refs else "")+ ("; Possible leads: "+cite(possible) if possible else "")+" |")
+            exact_refs=r["checked_production_locators"]
+            status=r["review_outcome"]
+            labels="; ".join(row["draft_scope"]+": "+row["qualified_label"] for row in r["linked_rows"][:3])
+            if labels:status+=". "+labels
+            display.append(f"| {cell(r['marker'])} | {cell(trim(r.get('text'),300))} | {cell(status)} | {cite(links)}"+("; Linked batch locators: "+cite(exact_refs[:4]) if exact_refs else "")+ ("; Possible leads: "+cite(possible) if possible else "")+" |")
         display.append(f"Showing {min(18,len(requested))} of {len(requested)} numbered request candidates; all original item wording, mappings and retrieval candidates are in the workbook. Unnumbered request components may also be relevant.")
     else:display.append("No numbered items recognized; inspect the original requests and full model reconciliation rows.")
     display.extend(["## 5. Recommended follow-up","These are selected batch-local review questions. Do not infer the requested record is absent across the production."])
@@ -255,6 +289,7 @@ def build(ledger,*,include_gap_inventory=False):
     display.append("Every original batch draft, including omitted or unresolved statements, remains in the JSON ledger and workbook. This presentation adds no AI analysis.")
     result={"draft":"\n".join(display),"gap_review":gap_review,"diagnostics":{"eligible_narrative":{k:len(v) for k,v in rows.items()},"eligible_inventory":len(inventory),"eligible_gap_rows":sum(map(len,gaps.values())),"selected_narrative":len(primary)+len(details)+len(follow),"selected_inventory":len(selected_inventory),"selected_gap_rows":sum(len(g["items"]) for g in gap_groups),**dict(tally)},"scope":SCOPE}
     if include_gap_inventory:
+        result["request_matrix"]=requested
         result["gap_inventory"]=[dict(r["item"],batch=r["batch"],level=level,category=title,verified_production_locators=r["refs"]) for (level,title),candidates in gaps.items() for r in candidates]
     return result
 
