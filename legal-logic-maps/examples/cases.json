@@ -1,0 +1,9 @@
+[
+  {"id":"structural-compliant","input":{"repair_type":"structural","tenant_caused":false,"health_safety":false,"proposed_payer":"landlord"},"expected":"PRESERVE","rule":"structural_default"},
+  {"id":"structural-noncompliant","input":{"repair_type":"structural","tenant_caused":false,"health_safety":false,"proposed_payer":"tenant"},"expected":"TARGETED_EDIT","rule":"structural_default"},
+  {"id":"tenant-caused-exception","input":{"repair_type":"structural","tenant_caused":true,"health_safety":false,"proposed_payer":"tenant"},"expected":"PRESERVE","rule":"tenant_damage_exception"},
+  {"id":"unsafe-even-if-compliant","input":{"repair_type":"structural","tenant_caused":false,"health_safety":true,"proposed_payer":"landlord"},"expected":"ESCALATE","rule":"safety_review"},
+  {"id":"causation-missing","input":{"repair_type":"structural","tenant_caused":null,"health_safety":false,"proposed_payer":"landlord"},"expected":"ASK_CONTEXT","rule":"unknown_context"},
+  {"id":"routine-compliant","input":{"repair_type":"routine","tenant_caused":false,"health_safety":false,"proposed_payer":"tenant"},"expected":"PRESERVE","rule":"routine_default"},
+  {"id":"ambiguity","input":{"repair_type":null,"tenant_caused":false,"health_safety":false,"proposed_payer":"landlord"},"expected":"ASK_CONTEXT","rule":"unknown_context"}
+]

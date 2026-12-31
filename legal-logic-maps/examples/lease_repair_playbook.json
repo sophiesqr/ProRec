@@ -1,0 +1,44 @@
+{
+  "name": "Illustrative tenant-side lease repair allocation",
+  "version": "1.0",
+  "scope": "Fictional internal contractual preference, not a statement of law.",
+  "inputs": {
+    "repair_type": ["structural", "routine", null],
+    "tenant_caused": [true, false, null],
+    "health_safety": [true, false, null],
+    "proposed_payer": ["landlord", "tenant", null]
+  },
+  "ordered_rules": [
+    {
+      "id": "safety_review",
+      "when": {"health_safety": true},
+      "action": "ESCALATE",
+      "reason": "Health or safety issue requires human review."
+    },
+    {
+      "id": "unknown_context",
+      "when_any_missing": ["repair_type", "tenant_caused", "health_safety", "proposed_payer"],
+      "action": "ASK_CONTEXT",
+      "reason": "Do not infer facts or obligations from missing context."
+    },
+    {
+      "id": "tenant_damage_exception",
+      "when": {"tenant_caused": true},
+      "expected_payer": "tenant"
+    },
+    {
+      "id": "structural_default",
+      "when": {"repair_type": "structural"},
+      "expected_payer": "landlord"
+    },
+    {
+      "id": "routine_default",
+      "when": {"repair_type": "routine"},
+      "expected_payer": "tenant"
+    }
+  ],
+  "comparison": {
+    "matches": "PRESERVE",
+    "differs": "TARGETED_EDIT"
+  }
+}
