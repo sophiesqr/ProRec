@@ -2,7 +2,7 @@
 
 I started making these maps in law school because I couldn't really understand a complicated rule until I could see how its pieces fit together. I wanted to know what changed the answer, what happened next, and where a seemingly straightforward rule became too nuanced to reduce to a yes/no decision.
 
-I still use my civil-procedure timeline in my legal work, and I referred to my Private Works Act and property maps during my insurance-defense work. They were practical reference tools, not just illustrations.
+Since graduating, I’ve continued to reference these maps whenever their subject matter comes up in my work. I still use my civil procedure timeline regularly, for example, and frequently referred to my Private Works Act and property maps during my insurance-defense work.
 
 ## Selected maps
 
